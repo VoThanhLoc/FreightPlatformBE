@@ -70,6 +70,30 @@ public static class DependencyRules
             .ToList();
     }
 
+    /// <summary>Package id prefixes of persistence technology that only Infrastructure (and the Host) may use.</summary>
+    public static readonly string[] PersistencePackagePrefixes = ["Microsoft.EntityFrameworkCore", "Microsoft.Data.SqlClient"];
+
+    /// <summary>
+    /// Domain, Application and Contracts must not depend on EF Core or SQL Server client packages, directly or through
+    /// referenced projects. Persistence belongs to each module's Infrastructure.
+    /// </summary>
+    public static IReadOnlyList<string> InnerLayersMustNotDependOnPersistence(IReadOnlyCollection<ProjectNode> projects)
+    {
+        var byName = projects.ToDictionary(p => p.Name);
+
+        return projects
+            .Where(p => p.Layer is Layer.Domain or Layer.Application or Layer.Contracts)
+            .SelectMany(p => TransitiveClosure(p, byName)
+                .Prepend(p)
+                .Distinct()
+                .SelectMany(dependency => dependency.Packages
+                    .Where(package => PersistencePackagePrefixes.Any(prefix => package.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                    .Select(package => dependency == p
+                        ? $"{p.Name} ({p.Layer}) must not reference persistence package {package}."
+                        : $"{p.Name} ({p.Layer}) must not depend on persistence package {package} (via {dependency.Name}).")))
+            .ToList();
+    }
+
     /// <summary>No cycles between projects.</summary>
     public static IReadOnlyList<string> ProjectGraphMustBeAcyclic(IReadOnlyCollection<ProjectNode> projects) =>
         FindCycles(projects.ToDictionary(p => p.Name, p => (IEnumerable<string>)p.References))

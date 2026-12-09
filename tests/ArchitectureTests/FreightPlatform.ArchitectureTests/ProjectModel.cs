@@ -16,7 +16,11 @@ public enum Layer
 /// <param name="Layer">Derived from the project name suffix.</param>
 /// <param name="References">Names of directly referenced projects.</param>
 /// <param name="UsesAspNetCoreDirectly">Web SDK, <c>Microsoft.AspNetCore.App</c> framework reference or a <c>Microsoft.AspNetCore.*</c> package.</param>
-public sealed record ProjectNode(string Name, string Module, Layer Layer, IReadOnlyList<string> References, bool UsesAspNetCoreDirectly);
+/// <param name="Packages">Directly referenced NuGet package ids.</param>
+public sealed record ProjectNode(string Name, string Module, Layer Layer, IReadOnlyList<string> References, bool UsesAspNetCoreDirectly, IReadOnlyList<string>? Packages = null)
+{
+    public IReadOnlyList<string> Packages { get; init; } = Packages ?? [];
+}
 
 public static class ProjectModel
 {

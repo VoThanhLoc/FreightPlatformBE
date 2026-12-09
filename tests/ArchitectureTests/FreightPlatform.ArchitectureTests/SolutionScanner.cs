@@ -56,7 +56,9 @@ public static class SolutionScanner
         var module = ModuleOf(sourceRoot, directory);
         var layer = module == ProjectModel.HostModule ? Layer.Host : ProjectModel.LayerFromName(name);
 
-        return new ProjectNode(name, module, layer, references, usesAspNetCore);
+        var packages = Items(document, "PackageReference").ToList();
+
+        return new ProjectNode(name, module, layer, references, usesAspNetCore, packages);
     }
 
     private static IEnumerable<string> Items(XDocument document, string itemType) =>

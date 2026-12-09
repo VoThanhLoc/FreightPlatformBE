@@ -1,7 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
+  <PropertyGroup>
+    <!-- Per-developer overrides (e.g. a different SQL Server instance): dotnet user-secrets set "ConnectionStrings:FreightPlatformDb" "..." -->
+    <UserSecretsId>freightplatform-api</UserSecretsId>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Freight.Api.UnitTests" />
   </ItemGroup>
 
   <ItemGroup>

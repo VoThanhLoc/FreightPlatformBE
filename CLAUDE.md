@@ -85,6 +85,15 @@ Rules:
 
 Each future module will live under `src/Modules/<ModuleName>/` with its own Domain / Application / Infrastructure / Contracts projects, its own database schema, and its own DI registration extension called from `Program.cs`. A module must not read or write another module's tables. Do not create module folders or projects until the module is actually being implemented.
 
+### Persistence (SQL Server + EF Core 10)
+
+- One database (`FreightPlatformDb`), **one DbContext per module**, one schema per module, migrations owned by the module. **Never create a central DbContext.**
+- A module context derives from `ModuleDbContext` and is registered with `AddSqlServerModuleDbContext<TContext>(connectionString, "<schema>")`; its migrations history table is `<schema>.__EFMigrationsHistory`.
+- No cross-module foreign keys, no mapping or querying of another module's tables; reference other aggregates by id.
+- The connection string comes from configuration (`ConnectionStrings:FreightPlatformDb`), never from code or `appsettings.json`.
+- Migrations are never applied on startup; production uses reviewed idempotent scripts or migration bundles.
+- Details, commands and the health check behaviour: [docs/database/README.md](docs/database/README.md).
+
 ## 3. Coding conventions
 
 ### Naming

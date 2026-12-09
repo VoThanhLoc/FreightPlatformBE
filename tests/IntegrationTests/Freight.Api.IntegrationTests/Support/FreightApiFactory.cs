@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,23 +9,31 @@ namespace Freight.Api.IntegrationTests.Support;
 
 /// <summary>
 /// Hosts the real Freight.Api pipeline in memory, adds the test-only controllers from this assembly and captures logs.
+/// The database connection string is always set explicitly, so tests never depend on a developer's local configuration.
 /// </summary>
-public abstract class FreightApiFactory(string environment) : WebApplicationFactory<Program>
+public class FreightApiFactory(string environment, string databaseConnectionString) : WebApplicationFactory<Program>
 {
+    /// <summary>
+    /// Points at TCP port 1 on loopback, which refuses connections immediately: a deterministic "database down".
+    /// </summary>
+    public const string UnreachableDatabase =
+        "Server=tcp:127.0.0.1,1;Database=FreightPlatformDb;Integrated Security=True;TrustServerCertificate=True;Connect Timeout=2;Connect Retry Count=0";
+
     public CapturingLoggerProvider Logs { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
+        builder.UseSetting($"ConnectionStrings:{ConnectionStrings.FreightPlatformDb}", databaseConnectionString);
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
         builder.ConfigureServices(services =>
             services.AddControllers().AddApplicationPart(typeof(FreightApiFactory).Assembly));
     }
 }
 
-public sealed class ProductionApiFactory() : FreightApiFactory("Production");
+public sealed class ProductionApiFactory() : FreightApiFactory("Production", UnreachableDatabase);
 
-public sealed class DevelopmentApiFactory() : FreightApiFactory("Development");
+public sealed class DevelopmentApiFactory() : FreightApiFactory("Development", UnreachableDatabase);
 
 public sealed record LogEntry(string Category, LogLevel Level, string Message, Exception? Exception);
 
