@@ -1,0 +1,6 @@
+@Freight.Api_HostAddress = http://localhost:5252
+
+GET {{Freight.Api_HostAddress}}/health
+Accept: text/plain
+
+###
