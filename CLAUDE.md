@@ -21,7 +21,8 @@ All clients consume the same HTTP API (and, later, the same real-time hubs). The
 - .NET 10 / C# (latest language version)
 - ASP.NET Core Web API, **controller-based** (not Minimal API)
 - OpenAPI document generation (`Microsoft.AspNetCore.OpenApi`)
-- SQL Server + Entity Framework Core: **planned, not yet installed**
+- SQL Server + Entity Framework Core 10 (one DbContext and schema per module)
+- JWT bearer authentication (HS256), BCrypt password hashing, built-in rate limiting
 - Central Package Management (`Directory.Packages.props`)
 
 This is a production-oriented codebase, not a demo. Treat every change accordingly.
@@ -55,11 +56,12 @@ src/
     BuildingBlocks.Application/
     BuildingBlocks.Infrastructure/
     BuildingBlocks.Contracts/
-  Modules/                       Business modules (not created yet)
+  Modules/                       Business modules
+    Identity/                    Identity.Domain / .Application / .Infrastructure (see docs/identity)
 tests/
   UnitTests/  IntegrationTests/  ArchitectureTests/
 docs/
-  architecture/  database/  api/  business/
+  architecture/  database/  api/  business/  identity/
 ```
 
 ### Dependency direction (enforced)
@@ -83,7 +85,15 @@ Rules:
 
 ### Module boundaries
 
-Each future module will live under `src/Modules/<ModuleName>/` with its own Domain / Application / Infrastructure / Contracts projects, its own database schema, and its own DI registration extension called from `Program.cs`. A module must not read or write another module's tables. Do not create module folders or projects until the module is actually being implemented.
+Each module lives under `src/Modules/<ModuleName>/` with its own Domain / Application / Infrastructure projects (plus Contracts once it publishes integration events), its own database schema, and its own DI registration extension called from `Program.cs`. A module must not read or write another module's tables. Do not create module folders or projects until the module is actually being implemented.
+
+### Authentication and authorization
+
+- Implemented by the Identity module ([docs/identity/README.md](docs/identity/README.md)); the API wires JWT bearer, a per-request session check, permission policies and rate limiting.
+- **Secure by default:** every controller action requires an authenticated user. Mark public endpoints `[AllowAnonymous]` explicitly; new endpoint groups (e.g. hubs) must call `RequireAuthorization()`.
+- Use `[HasPermission("MODULE.RESOURCE.ACTION")]` for permission checks, `[Authorize(Roles = ...)]` only for global roles. Global roles are platform-wide (`PLATFORM_ADMIN`); business roles (shipper, driver, dispatcher, ...) are organization-scoped and belong to the Organizations module.
+- The current user comes from `ICurrentUser` (validated token), never from request input.
+- Secrets (e.g. `Jwt:SigningKey`) come from user secrets or environment variables, never from `appsettings*.json`. Never log passwords, tokens or hashes.
 
 ### Persistence (SQL Server + EF Core 10)
 
@@ -164,6 +174,10 @@ For every task, Claude must:
 ## 6. Common commands
 
 ```bash
+# once per machine: JWT signing key (secret, never committed) - see docs/identity/README.md
+dotnet user-secrets set "Jwt:SigningKey" "<64 random bytes, base64>" --project src/Host/Freight.Api
+dotnet tool restore
+dotnet ef database update --project src/Modules/Identity/Identity.Infrastructure --startup-project src/Host/Freight.Api --context IdentityDbContext -- --environment Development
 dotnet restore FreightPlatform.sln
 dotnet build FreightPlatform.sln
 dotnet test FreightPlatform.sln

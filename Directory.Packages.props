@@ -16,12 +16,25 @@
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.14" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.14" />
     <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.14" />
   </ItemGroup>
 
   <ItemGroup Label="Entity Framework Core">
     <!-- EF Core 10 aligned with the 10.0.14 runtime. Brings Microsoft.EntityFrameworkCore(.Relational) 10.0.14 and Microsoft.Data.SqlClient 6.1.7 transitively.
-         Microsoft.EntityFrameworkCore.Design is added (to the host) when the first module creates migrations. -->
+-->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.14" />
+    <!-- Design-time only (migrations), referenced by the startup project with PrivateAssets=all. -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.14" />
+  </ItemGroup>
+
+  <ItemGroup Label="Identity and authentication">
+    <!-- JwtBearer aligned with the 10.0.14 runtime. JsonWebTokens 8.19.2 is the exact IdentityModel version JwtBearer 10.0.14 depends on,
+         so token issuance (Identity.Infrastructure) and validation (Freight.Api) use one IdentityModel version. -->
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.19.2" />
+    <!-- Maintained BCrypt implementation (MIT, targets net10.0). -->
+    <PackageVersion Include="BCrypt.Net-Next" Version="4.2.1" />
+    <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.14" />
   </ItemGroup>
 
   <ItemGroup Label="Security pins">

@@ -17,6 +17,7 @@ One backend API serves every client:
 | API | ASP.NET Core Web API (controllers) + OpenAPI |
 | Architecture | Clean Architecture, Modular Monolith |
 | Database | SQL Server + Entity Framework Core 10 (one database, DbContext + schema per module), see [docs/database](docs/database/README.md) |
+| Authentication | JWT bearer access tokens + rotating refresh tokens, BCrypt passwords, see [docs/identity](docs/identity/README.md) |
 | Package management | Central Package Management (`Directory.Packages.props`) |
 
 ## Solution structure
@@ -38,11 +39,16 @@ FreightPlatformBE/
 │   │   ├── BuildingBlocks.Application/     # -> Domain
 │   │   ├── BuildingBlocks.Infrastructure/  # -> Application, Domain
 │   │   └── BuildingBlocks.Contracts/       # no project references
-│   └── Modules/                            # business modules (to be added)
+│   └── Modules/
+│       └── Identity/                       # accounts, sign-in, sessions, global roles/permissions
+│           ├── Identity.Domain/
+│           ├── Identity.Application/
+│           └── Identity.Infrastructure/     # IdentityDbContext (schema identity), migrations, BCrypt, JWT
 ├── tests/
 │   ├── UnitTests/
 │   │   ├── BuildingBlocks.UnitTests/       # BuildingBlocks unit tests
-│   │   └── Freight.Api.UnitTests/          # API mapping unit tests
+│   │   ├── Freight.Api.UnitTests/          # API mapping and authorization unit tests
+│   │   └── Identity.UnitTests/             # Identity domain, use cases and security unit tests
 │   ├── IntegrationTests/
 │   │   └── Freight.Api.IntegrationTests/   # in-memory API pipeline tests (WebApplicationFactory)
 │   └── ArchitectureTests/
@@ -51,7 +57,8 @@ FreightPlatformBE/
 │   ├── architecture/
 │   ├── database/
 │   ├── api/
-│   └── business/
+│   ├── business/
+│   └── identity/
 ├── FreightPlatform.sln
 ├── Directory.Build.props                   # shared build settings (net10.0, nullable, warnings as errors)
 ├── Directory.Packages.props                # central NuGet package versions
@@ -73,6 +80,10 @@ See [CLAUDE.md](CLAUDE.md) for architecture rules, dependency direction and codi
 
 ```bash
 dotnet tool restore
+# once per machine: JWT signing key (user secret, never committed)
+dotnet user-secrets set "Jwt:SigningKey" "<64 random bytes, base64>" --project src/Host/Freight.Api
+# apply module migrations to the local database (never done at startup)
+dotnet ef database update --project src/Modules/Identity/Identity.Infrastructure --startup-project src/Host/Freight.Api --context IdentityDbContext -- --environment Development
 dotnet restore FreightPlatform.sln
 dotnet build FreightPlatform.sln
 dotnet test FreightPlatform.sln
@@ -92,7 +103,8 @@ curl http://localhost:5252/openapi/v1.json # OpenAPI document (Development envir
 Alternatively, open `FreightPlatform.sln` in Visual Studio and run the `Freight.Api` project.
 
 The development connection string is in `appsettings.Development.json`. Outside development, set the
-`ConnectionStrings__FreightPlatformDb` environment variable; the API does not start without it.
+`ConnectionStrings__FreightPlatformDb` environment variable; the API does not start without it. The same applies to
+`Jwt__SigningKey` (see [docs/identity](docs/identity/README.md#5-jwt-configuration) for generating a key).
 
 Real SQL Server tests are opt-in:
 

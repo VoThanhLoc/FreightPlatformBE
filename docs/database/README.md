@@ -3,8 +3,9 @@
 FreightPlatform uses **one SQL Server database** (`FreightPlatformDb`) shared by all modules. Each business module owns
 **its own DbContext, schema, entity configurations and migrations**. There is no central DbContext.
 
-> Status (BE-04): the persistence *foundation* is implemented and verified. **No module DbContexts, tables or migrations
-> exist yet.** Sections marked *(future)* describe the agreed design for modules that will be added.
+> Status (BE-05): the persistence foundation is implemented, and the first module uses it: **Identity**
+> (`IdentityDbContext`, schema `identity`, migration `InitialIdentity`; see [docs/identity](../identity/README.md)).
+> Other modules follow the same design when they are added.
 
 ## 1. SQL Server environment (development)
 
@@ -55,7 +56,7 @@ Versions are managed centrally in `Directory.Packages.props`.
 |---|---|---|---|
 | `Microsoft.EntityFrameworkCore.SqlServer` | 10.0.14 | BuildingBlocks.Infrastructure | **Installed** (brings EF Core / Relational 10.0.14, `Microsoft.Data.SqlClient` 6.1.7) |
 | `System.Security.Cryptography.Pkcs` | 10.0.14 | transitive pin | **Pinned**: SqlClient 6.1.7 depends on 9.0.11, affected by CVE-2026-84008 / CVE-2026-70162. Remove the pin when SqlClient depends on a patched version. |
-| `Microsoft.EntityFrameworkCore.Design` | 10.0.14 | Freight.Api (startup project), `PrivateAssets=all` | *(future)*: add with the first module migration |
+| `Microsoft.EntityFrameworkCore.Design` | 10.0.14 | Freight.Api (startup project), `PrivateAssets=all` | Design-time only (`dotnet ef`); not shipped |
 | `dotnet-ef` tool | 10.0.14 | local tool manifest `dotnet-tools.json` | **Installed**: run `dotnet tool restore` |
 | `Microsoft.EntityFrameworkCore.Tools` | – | – | Not used (Visual Studio PMC only); use `dotnet ef` |
 
@@ -72,7 +73,7 @@ Implemented in `BuildingBlocks.Infrastructure/Persistence`:
 | `SqlServerModuleOptions.Configure(...)` | The same configuration, reusable by an `IDesignTimeDbContextFactory` if a module ever needs one. |
 | `ConnectionStrings.FreightPlatformDb` / `GetRequiredConnectionString` | Connection string name and fail-fast lookup. |
 
-*(future)* Module usage, for example in `Identity.Infrastructure`:
+Module usage, as implemented by `Identity.Infrastructure`:
 
 ```csharp
 public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> options) : ModuleDbContext(options)
@@ -90,9 +91,9 @@ services.AddSqlServerModuleDbContext<IdentityDbContext>(connectionString, schema
 
 ## 5. Per-module schema ownership
 
-| Module | Schema | DbContext *(future)* |
+| Module | Schema | DbContext (only Identity exists yet) |
 |---|---|---|
-| Identity | `identity` | `IdentityDbContext` |
+| Identity | `identity` | `IdentityDbContext` (implemented, BE-05) |
 | Organizations | `organizations` | `OrganizationsDbContext` |
 | Vehicles | `vehicles` | `VehiclesDbContext` |
 | Drivers | `drivers` | `DriversDbContext` |
@@ -113,7 +114,7 @@ Each module has its own history table, **`[<schema>].[__EFMigrationsHistory]`**,
 Modules are therefore migrated, versioned and rolled back independently. Migrations live in the module's Infrastructure
 assembly (the DbContext's assembly), under `Persistence/Migrations`.
 
-## 7. Development migration commands *(future, once a module exists)*
+## 7. Development migration commands
 
 Run from the repository root. Freight.Api is the startup project, so its configuration supplies the connection string.
 `-- --environment Development` makes `appsettings.Development.json` and user secrets apply.

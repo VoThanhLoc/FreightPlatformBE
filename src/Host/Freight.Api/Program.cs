@@ -1,17 +1,23 @@
 using BuildingBlocks.Infrastructure;
 using BuildingBlocks.Infrastructure.Persistence;
+using Freight.Api.Authentication;
+using Freight.Api.Authorization;
 using Freight.Api.Extensions;
+using Identity.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Fails fast when the database connection string is not configured.
 var databaseConnectionString = builder.Configuration.GetRequiredConnectionString(ConnectionStrings.FreightPlatformDb);
 
-// Composition root: module and building-block registrations are added here as they are implemented.
-// Each module registers its own DbContext via AddSqlServerModuleDbContext<TContext>(databaseConnectionString, "<schema>").
+// Composition root: building blocks, then modules (each registers its own DbContext, schema and services).
 builder.Services.AddBuildingBlocksInfrastructure();
+builder.Services.AddIdentityModule(builder.Configuration, databaseConnectionString);
 
 builder.Services.AddApiErrorHandling();
+builder.Services.AddApiAuthentication();
+builder.Services.AddApiAuthorization();
+builder.Services.AddApiRateLimiting(builder.Configuration);
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddApiHealthChecks(databaseConnectionString);
@@ -23,14 +29,16 @@ app.UseApiErrorHandling();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
 }
 
 app.UseHttpsRedirection();
 
+app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
-app.MapControllers();
+app.MapSecuredControllers();
 app.MapApiHealthChecks();
 
 app.Run();

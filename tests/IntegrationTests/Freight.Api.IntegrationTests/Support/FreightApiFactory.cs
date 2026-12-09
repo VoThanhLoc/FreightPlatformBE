@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using BuildingBlocks.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -21,10 +22,21 @@ public class FreightApiFactory(string environment, string databaseConnectionStri
 
     public CapturingLoggerProvider Logs { get; } = new();
 
+    /// <summary>Random HMAC key used by this factory; tests use it to forge expired or tampered tokens.</summary>
+    public string SigningKey { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+
+    /// <summary>Auth rate limit; high by default so functional tests are not throttled.</summary>
+    protected virtual int RateLimitPermits => 10_000;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
         builder.UseSetting($"ConnectionStrings:{ConnectionStrings.FreightPlatformDb}", databaseConnectionString);
+
+        // A fresh random signing key per factory: tests never rely on a configured or committed secret.
+        builder.UseSetting("Jwt:SigningKey", SigningKey);
+        builder.UseSetting("Identity:PasswordHashing:WorkFactor", "10");
+        builder.UseSetting("RateLimiting:Auth:PermitLimit", RateLimitPermits.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
         builder.ConfigureServices(services =>
             services.AddControllers().AddApplicationPart(typeof(FreightApiFactory).Assembly));

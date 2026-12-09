@@ -2,12 +2,14 @@ using System.ComponentModel.DataAnnotations;
 using BuildingBlocks.Application.Results;
 using BuildingBlocks.Domain;
 using Freight.Api.Extensions;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Freight.Api.IntegrationTests.Support;
 
 /// <summary>Test-only endpoints exercising the API's error handling. Registered only by <see cref="FreightApiFactory"/>.</summary>
 [ApiController]
+[AllowAnonymous]
 [Route("_test")]
 public sealed class TestEndpointsController : ControllerBase
 {
