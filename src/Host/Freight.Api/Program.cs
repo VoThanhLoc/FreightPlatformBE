@@ -5,6 +5,7 @@ using Freight.Api.Authorization;
 using Freight.Api.Extensions;
 using Identity.Infrastructure;
 using Organizations.Infrastructure;
+using Vehicles.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,6 +16,7 @@ var databaseConnectionString = builder.Configuration.GetRequiredConnectionString
 builder.Services.AddBuildingBlocksInfrastructure();
 builder.Services.AddIdentityModule(builder.Configuration, databaseConnectionString);
 builder.Services.AddOrganizationsModule(builder.Configuration, databaseConnectionString);
+builder.Services.AddVehiclesModule(databaseConnectionString);
 
 builder.Services.AddApiErrorHandling();
 builder.Services.AddApiAuthentication();

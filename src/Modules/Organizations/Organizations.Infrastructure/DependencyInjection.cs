@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Organizations.Application;
 using Organizations.Application.Abstractions;
+using Organizations.Contracts;
 using Organizations.Infrastructure.Persistence;
 using Organizations.Infrastructure.Persistence.Repositories;
 using Organizations.Infrastructure.Security;
@@ -40,6 +41,9 @@ public static class DependencyInjection
         services.AddScoped<IOrganizationAuditLog, OrganizationAuditLog>();
         services.AddScoped<IOrganizationReadStore, OrganizationReadStore>();
         services.AddScoped<IOrganizationsUnitOfWork, OrganizationsUnitOfWork>();
+
+        // Public contract for other modules (read-only).
+        services.AddScoped<IOrganizationDirectory, OrganizationDirectory>();
 
         services.AddOrganizationsApplication();
         return services;

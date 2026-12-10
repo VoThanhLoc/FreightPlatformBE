@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Organizations.Application\Organizations.Application.csproj" />
+    <ProjectReference Include="..\Organizations.Contracts\Organizations.Contracts.csproj" />
     <ProjectReference Include="..\Organizations.Domain\Organizations.Domain.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.Infrastructure\BuildingBlocks.Infrastructure.csproj" />
   </ItemGroup>

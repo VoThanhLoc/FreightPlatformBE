@@ -3,9 +3,10 @@
 FreightPlatform uses **one SQL Server database** (`FreightPlatformDb`) shared by all modules. Each business module owns
 **its own DbContext, schema, entity configurations and migrations**. There is no central DbContext.
 
-> Status (BE-06): two modules use the persistence foundation:
+> Status (BE-07): three modules use the persistence foundation:
 > - **Identity**: `IdentityDbContext`, schema `identity`, migration `InitialIdentity` (see [docs/identity](../identity/README.md)).
 > - **Organizations**: `OrganizationsDbContext`, schema `organizations`, migration `InitialOrganizations` (see [section 11](#11-organizations-schema)).
+> - **Vehicles**: `VehiclesDbContext`, schema `vehicles`, migration `InitialVehicles` (see [section 12](#12-vehicles-schema)).
 >
 > Other modules follow the same design when they are added.
 
@@ -93,11 +94,11 @@ services.AddSqlServerModuleDbContext<IdentityDbContext>(connectionString, schema
 
 ## 5. Per-module schema ownership
 
-| Module | Schema | DbContext (Identity and Organizations exist) |
+| Module | Schema | DbContext (Identity, Organizations and Vehicles exist) |
 |---|---|---|
 | Identity | `identity` | `IdentityDbContext` (implemented, BE-05) |
 | Organizations | `organizations` | `OrganizationsDbContext` (implemented, BE-06) |
-| Vehicles | `vehicles` | `VehiclesDbContext` |
+| Vehicles | `vehicles` | `VehiclesDbContext` (implemented, BE-07) |
 | Drivers | `drivers` | `DriversDbContext` |
 | Shipments | `shipments` | `ShipmentsDbContext` |
 | Quotations | `quotations` | `QuotationsDbContext` |
@@ -135,6 +136,7 @@ dotnet ef migrations add InitialCreate `
 # Apply it to the local database
 dotnet ef database update --project src/Modules/Identity/Identity.Infrastructure --startup-project src/Host/Freight.Api --context IdentityDbContext -- --environment Development
 dotnet ef database update --project src/Modules/Organizations/Organizations.Infrastructure --startup-project src/Host/Freight.Api --context OrganizationsDbContext -- --environment Development
+dotnet ef database update --project src/Modules/Vehicles/Vehicles.Infrastructure --startup-project src/Host/Freight.Api --context VehiclesDbContext -- --environment Development
 
 # List / remove the last unapplied migration
 dotnet ef migrations list   --project src/Modules/Identity/Identity.Infrastructure --startup-project src/Host/Freight.Api --context IdentityDbContext -- --environment Development
@@ -235,3 +237,49 @@ dotnet test
 - The filtered unique indexes back the rules on duplicate memberships, pending invitations and registered addresses. Violations surface as `UniqueConstraintViolation`, which becomes a 409.
 
 **Application status.** The migration is part of the repository but has **not** been applied to the development `FreightPlatformDb`. A reviewed idempotent script can be generated with `dotnet ef migrations script --idempotent --project src/Modules/Organizations/Organizations.Infrastructure --startup-project src/Host/Freight.Api --context OrganizationsDbContext --output artifacts/sql/organizations-InitialOrganizations.sql` (`artifacts/` is git-ignored). The script only creates schema `organizations`, its history table, 9 tables and 17 indexes; it reads and alters nothing in `identity`. Run scripts with `QUOTED_IDENTIFIER ON` (for example `sqlcmd -I -i <script>`): SQL Server refuses to create the filtered unique indexes otherwise. This also applies to the Identity script. SSMS and `dotnet ef database update` set it by default. A rehearsal on a copy of the BE-05 schema with data (applied twice) left every `identity` object, column, index, row and history entry unchanged. Apply it with the `database update` command in section 7, or with a reviewed idempotent script (section 8). The opt-in SQL Server integration tests apply it to temporary databases.
+
+## 12. Vehicles schema
+
+`VehiclesDbContext` (`src/Modules/Vehicles/Vehicles.Infrastructure`), migration `20261210163931_InitialVehicles`, history
+table `vehicles.__EFMigrationsHistory`. Business rules: [docs/business/vehicles.md](../business/vehicles.md).
+
+| Table | Purpose | Keys, constraints and indexes |
+|---|---|---|
+| `VehicleTypes` | Configurable vehicle types (6 seeded) | PK `Id`; **unique** `Code` |
+| `VehicleBodyTypes` | Configurable body types (8 seeded) | PK `Id`; **unique** `Code` |
+| `VehicleTypeBodyTypes` | Type ↔ body compatibility (29 seeded pairs) | PK `(VehicleTypeId, VehicleBodyTypeId)`; FKs to both (cascade from the type only) |
+| `Vehicles` | Vehicle and specification | **unique** `VehicleCode`; **unique filtered** `UX_Vehicles_LicensePlate_InService` `(LicensePlate) WHERE Status <> 'DECOMMISSIONED'`; index `(Status, VehicleTypeId)`; FKs → types; `decimal(12,2)` weights, `decimal(6,2)` dimensions, `decimal(9,2)` volume; checks `CK_Vehicles_Weights` (payload ≤ gross), `CK_Vehicles_Dimensions`, `CK_Vehicles_Trailer`; `RowVersion` (aggregate concurrency token) |
+| `VehicleOwnerships` | Ownership claims and history | FK → Vehicles, → VehicleDocuments (supporting document); **unique filtered** `UX_VehicleOwnerships_VehicleId_Pending` `WHERE Status = 'PENDING_VERIFICATION'` and `UX_VehicleOwnerships_VehicleId_Verified` `WHERE Status = 'VERIFIED'`; filtered indexes `(OwnerUserId, Status)`, `(OwnerOrganizationId, Status)`; index `(Status, CreatedAt)` (queue); checks `CK_VehicleOwnerships_Owner` (exactly one owner id matching `OwnerType`), `CK_VehicleOwnerships_Period` |
+| `VehicleOperatingAgreements` | Operating agreements and history | FK → Vehicles, → VehicleDocuments; indexes `(VehicleId, Status)`, `(Status, SubmittedAt)`, filtered `(OwnerUserId\|OwnerOrganizationId\|OperatorUserId\|OperatorOrganizationId, Status)`; checks `CK_…_Owner`, `CK_…_Operator`, `CK_…_Period`; `RowVersion` |
+| `VehicleInspections` | Inspection history | FK → Vehicles, → VehicleDocuments; **unique filtered** `UX_VehicleInspections_VehicleId_InspectionNumber` `WHERE VerificationStatus <> 'REJECTED'`; indexes `(VehicleId, VerificationStatus, InspectedAt)`, `(VerificationStatus, SubmittedAt)`; check `CK_VehicleInspections_Validity` (passed ⇒ `ExpiresAt > ValidFrom`; failed ⇒ no validity) |
+| `VehicleDocuments` | Document metadata | FK → Vehicles; **unique** `FileStorageKey`; index `(VehicleId, DocumentType, Status)`; checks `FileSize > 0`, dates; `RowVersion` |
+| `InspectionExpiryReminders` | Scheduled reminders (outbox-like, not yet dispatched) | FK → Vehicles, → VehicleInspections; **unique** `(InspectionId, ReminderType)` (idempotency); filtered index `(Status, DueAt) WHERE Status = 'PENDING'`; check on `AttemptCount`; `RowVersion` |
+| `VehicleAuditEntries` | Append-only audit trail | indexes `(VehicleId, OccurredAt)`, `(ActorUserId, OccurredAt)` |
+
+In total: 10 tables, 32 indexes (9 unique), 13 foreign keys and 12 check constraints, all inside `vehicles`.
+
+- **No cross-module keys.** User and organization ids are plain `uniqueidentifier` columns; no foreign key leaves `vehicles`.
+  Enum values are stored as their UPPER_SNAKE codes (`varchar(40)`).
+- **History.** Restrict-only foreign keys: vehicles and their history are never hard-deleted.
+- **Transactions.** Each use case commits with one `SaveChanges`, which is one transaction. That covers registering a
+  vehicle with its claim and audit entries; verifying a transfer, which ends the previous ownership; and approving an
+  inspection, which suppresses obsolete reminders and schedules the new one.
+- **Concurrency.** `VehiclesUnitOfWork` marks the `Vehicles` row modified whenever an ownership, agreement or inspection of
+  that vehicle changes. Its `RowVersion` turns a decision made on a stale aggregate into
+  `409 Vehicle.ConcurrentModification`, and the losing request writes nothing. For example, two conflicting agreements
+  verified at once, or a child record added after another change (integration tests).
+- **Logging.** EF Core's "save failed" log entry is disabled for this context, so duplicate-key messages quoting a licence
+  plate do not reach the logs. Unique and concurrency violations are expected 409 outcomes.
+
+**Application status.**
+
+- **Not applied.** The migration is part of the repository but has **not** been applied to the development
+  `FreightPlatformDb`.
+- **Review script.** Generate it with `dotnet ef migrations script --idempotent --project src/Modules/Vehicles/Vehicles.Infrastructure --startup-project src/Host/Freight.Api --context VehiclesDbContext --output artifacts/sql/vehicles-InitialVehicles.sql`.
+  It only creates schema `vehicles`, its history table, the 10 tables with their indexes and constraints, and the master
+  data seed. It reads and alters nothing in `identity` or `organizations`, and contains no `DROP`.
+- **Rehearsal.** The script was run twice on an empty scratch database with `sqlcmd -I`. The second run was a no-op:
+  one history row, 6 types, 8 bodies and 29 pairs.
+- **Applying it.** Run it with `QUOTED_IDENTIFIER ON` (`sqlcmd -I`) because of the filtered indexes, or use the
+  `database update` command in section 7.
+- **Tests.** The opt-in SQL Server integration tests apply it to temporary databases.

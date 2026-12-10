@@ -58,7 +58,8 @@ src/
     BuildingBlocks.Contracts/
   Modules/                       Business modules
     Identity/                    Identity.Domain / .Application / .Infrastructure / .Contracts (see docs/identity)
-    Organizations/               Organizations.Domain / .Application / .Infrastructure (see docs/business/organizations.md)
+    Organizations/               Organizations.Domain / .Application / .Infrastructure / .Contracts (see docs/business/organizations.md)
+    Vehicles/                    Vehicles.Domain / .Application / .Infrastructure / .Contracts (see docs/business/vehicles.md)
 tests/
   UnitTests/  IntegrationTests/  ArchitectureTests/
 docs/

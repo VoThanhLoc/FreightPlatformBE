@@ -1,0 +1,38 @@
+using Vehicles.Application.Common;
+using Vehicles.Domain.Agreements;
+using Vehicles.Domain.Common;
+using Vehicles.Domain.Inspections;
+using Vehicles.Domain.Ownerships;
+using Vehicles.Domain.Vehicles;
+
+namespace Vehicles.Application.Abstractions;
+
+/// <summary>Read-only queries (no tracking) for listings across vehicles.</summary>
+public interface IVehicleReadStore
+{
+    /// <summary>
+    /// Vehicles managed by one of <paramref name="managingParties"/> (verified owner, or registering party until ownership is
+    /// verified) or operated by one of <paramref name="operatingParties"/> under an agreement in effect on <c>query.Today</c>.
+    /// </summary>
+    Task<PagedResult<VehicleListItem>> ListVehiclesAsync(IReadOnlyCollection<PartyReference> managingParties, IReadOnlyCollection<PartyReference> operatingParties, VehicleListFilter filter, PageRequest page, CancellationToken cancellationToken);
+
+    /// <summary>Agreements granted by one of <paramref name="ownerParties"/> or held by one of <paramref name="operatorParties"/>, newest first.</summary>
+    Task<PagedResult<AgreementListItem>> ListAgreementsAsync(IReadOnlyCollection<PartyReference> ownerParties, IReadOnlyCollection<PartyReference> operatorParties, AgreementStatus? status, DateOnly today, PageRequest page, CancellationToken cancellationToken);
+
+    Task<PagedResult<PendingItem<VehicleOwnership>>> ListPendingOwnershipsAsync(PageRequest page, CancellationToken cancellationToken);
+
+    Task<PagedResult<PendingItem<VehicleOperatingAgreement>>> ListPendingAgreementsAsync(PageRequest page, CancellationToken cancellationToken);
+
+    Task<PagedResult<PendingItem<VehicleInspection>>> ListPendingInspectionsAsync(PageRequest page, CancellationToken cancellationToken);
+}
+
+/// <param name="LicensePlate">Normalized plate prefix to search for, or null.</param>
+public sealed record VehicleListFilter(DateOnly Today, VehicleStatus? Status = null, string? LicensePlate = null, Guid? VehicleTypeId = null, Guid? BodyTypeId = null);
+
+/// <summary>A vehicle (no child records loaded) and whether the caller manages it (otherwise only operates it).</summary>
+public sealed record VehicleListItem(Vehicle Vehicle, bool Managed);
+
+public sealed record AgreementListItem(VehicleOperatingAgreement Agreement, string VehicleCode, string LicensePlate);
+
+/// <summary>A record waiting for a platform operator, with the vehicle it belongs to.</summary>
+public sealed record PendingItem<T>(T Item, string VehicleCode, string LicensePlate);

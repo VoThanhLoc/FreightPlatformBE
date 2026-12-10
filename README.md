@@ -19,6 +19,7 @@ One backend API serves every client:
 | Database | SQL Server + Entity Framework Core 10 (one database, DbContext + schema per module), see [docs/database](docs/database/README.md) |
 | Authentication | JWT bearer access tokens + rotating refresh tokens, BCrypt passwords, see [docs/identity](docs/identity/README.md) |
 | Organizations | Organizations, memberships, organization-scoped roles and invitations, see [docs/business/organizations.md](docs/business/organizations.md) and [docs/architecture/modules.md](docs/architecture/modules.md) |
+| Vehicles | Vehicles, ownership, operating agreements, documents, inspections, eligibility, see [docs/business/vehicles.md](docs/business/vehicles.md) and [docs/api/vehicles.md](docs/api/vehicles.md) |
 | Package management | Central Package Management (`Directory.Packages.props`) |
 
 ## Solution structure
@@ -46,16 +47,23 @@ FreightPlatformBE/
 │       │   ├── Identity.Application/
 │       │   ├── Identity.Infrastructure/     # IdentityDbContext (schema identity), migrations, BCrypt, JWT
 │       │   └── Identity.Contracts/          # public interfaces for other modules (IUserDirectory)
-│       └── Organizations/                  # organizations, members, org-scoped roles, invitations, documents, addresses
-│           ├── Organizations.Domain/
-│           ├── Organizations.Application/
-│           └── Organizations.Infrastructure/ # OrganizationsDbContext (schema organizations), migrations
+│       ├── Organizations/                  # organizations, members, org-scoped roles, invitations, documents, addresses
+│       │   ├── Organizations.Domain/
+│       │   ├── Organizations.Application/
+│       │   ├── Organizations.Infrastructure/ # OrganizationsDbContext (schema organizations), migrations
+│       │   └── Organizations.Contracts/     # public interfaces for other modules (IOrganizationDirectory)
+│       └── Vehicles/                       # vehicles, ownership, operating agreements, documents, inspections, eligibility
+│           ├── Vehicles.Domain/
+│           ├── Vehicles.Application/
+│           ├── Vehicles.Infrastructure/    # VehiclesDbContext (schema vehicles), migrations
+│           └── Vehicles.Contracts/         # IVehicleEligibilityService, inspection-expiring integration event
 ├── tests/
 │   ├── UnitTests/
 │   │   ├── BuildingBlocks.UnitTests/       # BuildingBlocks unit tests
 │   │   ├── Freight.Api.UnitTests/          # API mapping and authorization unit tests
 │   │   ├── Identity.UnitTests/             # Identity domain, use cases and security unit tests
-│   │   └── Organizations.UnitTests/        # Organizations domain, authorization matrix and use-case unit tests
+│   │   ├── Organizations.UnitTests/        # Organizations domain, authorization matrix and use-case unit tests
+│   │   └── Vehicles.UnitTests/             # Vehicles domain, authorization and use-case unit tests
 │   ├── IntegrationTests/
 │   │   └── Freight.Api.IntegrationTests/   # in-memory API pipeline tests (WebApplicationFactory)
 │   └── ArchitectureTests/

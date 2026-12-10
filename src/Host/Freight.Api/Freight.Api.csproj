@@ -23,6 +23,8 @@
     <ProjectReference Include="..\..\Modules\Identity\Identity.Infrastructure\Identity.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Organizations\Organizations.Application\Organizations.Application.csproj" />
     <ProjectReference Include="..\..\Modules\Organizations\Organizations.Infrastructure\Organizations.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Vehicles\Vehicles.Application\Vehicles.Application.csproj" />
+    <ProjectReference Include="..\..\Modules\Vehicles\Vehicles.Infrastructure\Vehicles.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
