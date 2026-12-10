@@ -1,6 +1,7 @@
 using BuildingBlocks.Infrastructure.Persistence;
 using Identity.Application;
 using Identity.Application.Abstractions;
+using Identity.Contracts;
 using Identity.Infrastructure.Persistence;
 using Identity.Infrastructure.Persistence.Repositories;
 using Identity.Infrastructure.Security;
@@ -47,6 +48,9 @@ public static class DependencyInjection
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IUserSessionRepository, UserSessionRepository>();
         services.AddScoped<IIdentityUnitOfWork, IdentityUnitOfWork>();
+
+        // Public contract for other modules (read-only account facts); see Identity.Contracts.
+        services.AddScoped<IUserDirectory, UserDirectory>();
 
         services.AddIdentityApplication();
         return services;

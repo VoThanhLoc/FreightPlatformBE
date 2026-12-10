@@ -18,6 +18,7 @@ One backend API serves every client:
 | Architecture | Clean Architecture, Modular Monolith |
 | Database | SQL Server + Entity Framework Core 10 (one database, DbContext + schema per module), see [docs/database](docs/database/README.md) |
 | Authentication | JWT bearer access tokens + rotating refresh tokens, BCrypt passwords, see [docs/identity](docs/identity/README.md) |
+| Organizations | Organizations, memberships, organization-scoped roles and invitations, see [docs/business/organizations.md](docs/business/organizations.md) and [docs/architecture/modules.md](docs/architecture/modules.md) |
 | Package management | Central Package Management (`Directory.Packages.props`) |
 
 ## Solution structure
@@ -40,15 +41,21 @@ FreightPlatformBE/
 │   │   ├── BuildingBlocks.Infrastructure/  # -> Application, Domain
 │   │   └── BuildingBlocks.Contracts/       # no project references
 │   └── Modules/
-│       └── Identity/                       # accounts, sign-in, sessions, global roles/permissions
-│           ├── Identity.Domain/
-│           ├── Identity.Application/
-│           └── Identity.Infrastructure/     # IdentityDbContext (schema identity), migrations, BCrypt, JWT
+│       ├── Identity/                       # accounts, sign-in, sessions, global roles/permissions
+│       │   ├── Identity.Domain/
+│       │   ├── Identity.Application/
+│       │   ├── Identity.Infrastructure/     # IdentityDbContext (schema identity), migrations, BCrypt, JWT
+│       │   └── Identity.Contracts/          # public interfaces for other modules (IUserDirectory)
+│       └── Organizations/                  # organizations, members, org-scoped roles, invitations, documents, addresses
+│           ├── Organizations.Domain/
+│           ├── Organizations.Application/
+│           └── Organizations.Infrastructure/ # OrganizationsDbContext (schema organizations), migrations
 ├── tests/
 │   ├── UnitTests/
 │   │   ├── BuildingBlocks.UnitTests/       # BuildingBlocks unit tests
 │   │   ├── Freight.Api.UnitTests/          # API mapping and authorization unit tests
-│   │   └── Identity.UnitTests/             # Identity domain, use cases and security unit tests
+│   │   ├── Identity.UnitTests/             # Identity domain, use cases and security unit tests
+│   │   └── Organizations.UnitTests/        # Organizations domain, authorization matrix and use-case unit tests
 │   ├── IntegrationTests/
 │   │   └── Freight.Api.IntegrationTests/   # in-memory API pipeline tests (WebApplicationFactory)
 │   └── ArchitectureTests/
@@ -84,6 +91,7 @@ dotnet tool restore
 dotnet user-secrets set "Jwt:SigningKey" "<64 random bytes, base64>" --project src/Host/Freight.Api
 # apply module migrations to the local database (never done at startup)
 dotnet ef database update --project src/Modules/Identity/Identity.Infrastructure --startup-project src/Host/Freight.Api --context IdentityDbContext -- --environment Development
+dotnet ef database update --project src/Modules/Organizations/Organizations.Infrastructure --startup-project src/Host/Freight.Api --context OrganizationsDbContext -- --environment Development
 dotnet restore FreightPlatform.sln
 dotnet build FreightPlatform.sln
 dotnet test FreightPlatform.sln

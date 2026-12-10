@@ -3,8 +3,10 @@
 FreightPlatform uses **one SQL Server database** (`FreightPlatformDb`) shared by all modules. Each business module owns
 **its own DbContext, schema, entity configurations and migrations**. There is no central DbContext.
 
-> Status (BE-05): the persistence foundation is implemented, and the first module uses it: **Identity**
-> (`IdentityDbContext`, schema `identity`, migration `InitialIdentity`; see [docs/identity](../identity/README.md)).
+> Status (BE-06): two modules use the persistence foundation:
+> - **Identity**: `IdentityDbContext`, schema `identity`, migration `InitialIdentity` (see [docs/identity](../identity/README.md)).
+> - **Organizations**: `OrganizationsDbContext`, schema `organizations`, migration `InitialOrganizations` (see [section 11](#11-organizations-schema)).
+>
 > Other modules follow the same design when they are added.
 
 ## 1. SQL Server environment (development)
@@ -91,10 +93,10 @@ services.AddSqlServerModuleDbContext<IdentityDbContext>(connectionString, schema
 
 ## 5. Per-module schema ownership
 
-| Module | Schema | DbContext (only Identity exists yet) |
+| Module | Schema | DbContext (Identity and Organizations exist) |
 |---|---|---|
 | Identity | `identity` | `IdentityDbContext` (implemented, BE-05) |
-| Organizations | `organizations` | `OrganizationsDbContext` |
+| Organizations | `organizations` | `OrganizationsDbContext` (implemented, BE-06) |
 | Vehicles | `vehicles` | `VehiclesDbContext` |
 | Drivers | `drivers` | `DriversDbContext` |
 | Shipments | `shipments` | `ShipmentsDbContext` |
@@ -132,6 +134,7 @@ dotnet ef migrations add InitialCreate `
 
 # Apply it to the local database
 dotnet ef database update --project src/Modules/Identity/Identity.Infrastructure --startup-project src/Host/Freight.Api --context IdentityDbContext -- --environment Development
+dotnet ef database update --project src/Modules/Organizations/Organizations.Infrastructure --startup-project src/Host/Freight.Api --context OrganizationsDbContext -- --environment Development
 
 # List / remove the last unapplied migration
 dotnet ef migrations list   --project src/Modules/Identity/Identity.Infrastructure --startup-project src/Host/Freight.Api --context IdentityDbContext -- --environment Development
@@ -200,3 +203,35 @@ The real SQL Server tests create a temporary `FreightPlatformTest_<guid>` databa
 $env:FREIGHTPLATFORM_TEST_SQLSERVER = 'Server=.\SQLEXPRESS;Trusted_Connection=True;TrustServerCertificate=True'
 dotnet test
 ```
+
+## 11. Organizations schema
+
+`OrganizationsDbContext` (`src/Modules/Organizations/Organizations.Infrastructure`), migration `20261210133211_InitialOrganizations`, history table `organizations.__EFMigrationsHistory`. Business rules: [docs/business/organizations.md](../business/organizations.md).
+
+- Enums are stored as `varchar(40)` UPPER_SNAKE codes (`TRANSPORT_COMPANY`, `REMOVED`, ...), never as numbers.
+- Timestamps are `datetimeoffset` values from `IDateTimeProvider` (UTC).
+- Ids are `Guid.CreateVersion7()` values.
+
+| Table | Purpose | Keys and constraints |
+|---|---|---|
+| `Organizations` | Organization profile | PK `Id`; **unique** `OrganizationCode`; filtered index `TaxCode` (not unique); `RowVersion` (aggregate concurrency token) |
+| `OrganizationRoles` | 7 system roles per organization | FK → Organizations; **unique** `(OrganizationId, Code)` and `(OrganizationId, Name)` |
+| `OrganizationMembers` | Memberships, including history | FK → Organizations; **unique filtered** `UX_OrganizationMembers_OrganizationId_UserId_Current` `(OrganizationId, UserId) WHERE Status <> 'REMOVED'`; index `(UserId, Status)` ("my organizations"); index `(OrganizationId, Status, JoinedAt)` (member listing) |
+| `OrganizationMemberRoles` | Member ↔ role | PK `(OrganizationMemberId, OrganizationRoleId)`; FK → members (cascade), FK → roles (restrict) |
+| `OrganizationInvitations` | Invitations | FK → Organizations; **unique** `TokenHash` (`binary(32)`, SHA-256); **unique filtered** `UX_OrganizationInvitations_Recipient_Pending` `(OrganizationId, RecipientType, RecipientIdentifier) WHERE Status = 'PENDING'`; index `(OrganizationId, Status, CreatedAt)`; `RowVersion` |
+| `OrganizationInvitationRoles` | Roles to grant on acceptance | PK `(OrganizationInvitationId, OrganizationRoleId)`; FK → invitations (cascade), FK → roles (restrict) |
+| `OrganizationDocuments` | Document metadata | FK → Organizations; **unique** `FileStorageKey`; index `(OrganizationId, Status, CreatedAt)`; `RowVersion` |
+| `OrganizationAddresses` | Addresses | FK → Organizations; **unique filtered** `UX_OrganizationAddresses_OrganizationId_Registered` `(OrganizationId) WHERE AddressType = 'REGISTERED'`; index `(OrganizationId, AddressType)`; `decimal(9,6)` coordinates; `RowVersion` |
+| `OrganizationAuditLog` | Append-only audit trail | FK → Organizations; index `(OrganizationId, OccurredAt)` |
+
+**No foreign key leaves the schema.**
+- `UserId`, `CreatedByUserId`, `InvitedByUserId`, `AssignedByUserId`, `UploadedByUserId`, `ActorUserId` and the other user columns reference `identity.Users` by value only.
+- Every FK that does exist is internal to `organizations`, and none uses cascade delete from `Organizations`: organizations are never hard-deleted.
+- Default roles are created by the application, inside the transaction that creates the organization (`Organization.Create`, idempotent `EnsureDefaultRoles`). Nothing is seeded by migration, because roles belong to each organization.
+
+**Concurrency and transactions.**
+- Each use case commits with a single `SaveChanges`, which is one transaction. That covers creating an organization with its roles and owner, accepting an invitation together with the new membership, and transferring ownership.
+- `OrganizationsUnitOfWork` marks the `Organizations` row as modified whenever a member, member role or role of that organization changes. Its `RowVersion` therefore turns concurrent membership and role changes into a `409 Organization.ConcurrentModification`. This is how the last-OWNER and transfer invariants survive concurrent requests.
+- The filtered unique indexes back the rules on duplicate memberships, pending invitations and registered addresses. Violations surface as `UniqueConstraintViolation`, which becomes a 409.
+
+**Application status.** The migration is part of the repository but has **not** been applied to the development `FreightPlatformDb`. A reviewed idempotent script can be generated with `dotnet ef migrations script --idempotent --project src/Modules/Organizations/Organizations.Infrastructure --startup-project src/Host/Freight.Api --context OrganizationsDbContext --output artifacts/sql/organizations-InitialOrganizations.sql` (`artifacts/` is git-ignored). The script only creates schema `organizations`, its history table, 9 tables and 17 indexes; it reads and alters nothing in `identity`. Run scripts with `QUOTED_IDENTIFIER ON` (for example `sqlcmd -I -i <script>`): SQL Server refuses to create the filtered unique indexes otherwise. This also applies to the Identity script. SSMS and `dotnet ef database update` set it by default. A rehearsal on a copy of the BE-05 schema with data (applied twice) left every `identity` object, column, index, row and history entry unchanged. Apply it with the `database update` command in section 7, or with a reviewed idempotent script (section 8). The opt-in SQL Server integration tests apply it to temporary databases.

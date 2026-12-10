@@ -4,6 +4,7 @@ using Freight.Api.Authentication;
 using Freight.Api.Authorization;
 using Freight.Api.Extensions;
 using Identity.Infrastructure;
+using Organizations.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +14,7 @@ var databaseConnectionString = builder.Configuration.GetRequiredConnectionString
 // Composition root: building blocks, then modules (each registers its own DbContext, schema and services).
 builder.Services.AddBuildingBlocksInfrastructure();
 builder.Services.AddIdentityModule(builder.Configuration, databaseConnectionString);
+builder.Services.AddOrganizationsModule(builder.Configuration, databaseConnectionString);
 
 builder.Services.AddApiErrorHandling();
 builder.Services.AddApiAuthentication();

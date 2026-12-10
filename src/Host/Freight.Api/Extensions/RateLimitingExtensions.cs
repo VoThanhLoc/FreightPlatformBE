@@ -6,7 +6,8 @@ namespace Freight.Api.Extensions;
 
 public static class RateLimitingExtensions
 {
-    /// <summary>Policy for anonymous authentication endpoints (register, login, refresh, logout) and password change.</summary>
+    /// <summary>Policy for anonymous authentication endpoints (register, login, refresh, logout), password change and
+    /// token-bearing endpoints (organization invitation accept/reject).</summary>
     public const string AuthPolicy = "auth";
 
     /// <summary>

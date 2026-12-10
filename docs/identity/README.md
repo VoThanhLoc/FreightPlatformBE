@@ -33,15 +33,15 @@ src/Host/Freight.Api/
   - Use cases are plain scoped classes.
   - DataAnnotations on the request DTOs cover transport validation: presence and size limits.
   - The use cases cover business validation: formats, password policy, duplicates.
-- There is no `Identity.Contracts` project yet. Identity publishes no integration events. Add the project when another module first needs Identity events.
+- `Identity.Contracts` (added in BE-06, no project references) is the public surface for other modules. It holds the read-only `IUserDirectory` (`GetUserAsync`, which returns `UserIdentity` with normalized e-mail and phone, verification flags, active and full name; and `GetFullNamesAsync`). Identity.Infrastructure implements it with no-tracking queries, and `AddIdentityModule` registers it. Organizations uses it to verify invitation recipients and show member names. Identity publishes no integration events yet.
 
-### Identity vs Organizations (future)
+### Identity vs Organizations
 
-| Identity (this module) | Organizations module (later) |
+| Identity (this module) | Organizations module (BE-06, see [docs/business/organizations.md](../business/organizations.md)) |
 |---|---|
 | Individual user accounts, credentials, profile (full name, avatar) | Organizations (shipper companies, carriers, ...) |
 | Sign-in, tokens, sessions, lockout, suspension | Organization membership: which users belong to which organization |
-| **Global** roles (`PLATFORM_ADMIN`) and permissions | Organization-scoped roles: SHIPPER, VEHICLE_OWNER, DRIVER, CARRIER_ADMIN, DISPATCHER, ACCOUNTANT |
+| **Global** roles (`PLATFORM_ADMIN`) and permissions | Organization-scoped roles: OWNER, ADMIN, MANAGER, DISPATCHER, ACCOUNTANT, DRIVER, MEMBER. The organization type (SHIPPER, TRANSPORT_COMPANY, ...) is an attribute of the organization, not a role. |
 | `IDENTITY.*` permissions | Organization-scoped authorization ("may this user act for this organization?") |
 
 The two concepts are kept apart:
