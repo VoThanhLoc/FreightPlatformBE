@@ -2,6 +2,7 @@ using BuildingBlocks.Infrastructure;
 using BuildingBlocks.Infrastructure.Persistence;
 using Drivers.Infrastructure;
 using Freight.Api.Authentication;
+using Freight.Api.Authentication.BrowserSession;
 using Freight.Api.Authorization;
 using Freight.Api.Extensions;
 using Identity.Infrastructure;
@@ -22,6 +23,8 @@ builder.Services.AddDriversModule(databaseConnectionString);
 
 builder.Services.AddApiErrorHandling();
 builder.Services.AddApiAuthentication();
+builder.Services.AddApiBrowserSession(builder.Configuration);
+builder.Services.AddApiReverseProxy(builder.Configuration);
 builder.Services.AddApiAuthorization();
 builder.Services.AddApiRateLimiting(builder.Configuration);
 builder.Services.AddControllers();
@@ -30,7 +33,10 @@ builder.Services.AddApiHealthChecks(databaseConnectionString);
 
 var app = builder.Build();
 
-// Error handling first, so exceptions from every later middleware produce ProblemDetails.
+// Forwarded headers first (only from configured proxies): everything after sees the real scheme and client IP.
+app.UseApiForwardedHeaders();
+
+// Error handling next, so exceptions from every later middleware produce ProblemDetails.
 app.UseApiErrorHandling();
 
 if (app.Environment.IsDevelopment())

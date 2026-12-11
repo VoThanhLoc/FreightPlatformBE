@@ -28,9 +28,22 @@ succeeds, or a deliberate, documented conflict response.
 - **Data was not affected.** The victim is rolled back and writes nothing, and the business invariants held: the
   integration tests assert them on every round. The defect is the response, and possibly a lost operation the client
   would have retried after a 409.
-- **Other modules.** Identity and Organizations use the same configuration, so they are exposed in the same way. The
-  intermittent Identity refresh-token race failures seen earlier have not been investigated for this cause; do not
-  assume they are the same issue until that is checked.
+- **Identity (checked 2026-12-11, browser refresh-cookie task).** The intermittent Identity race failures are this
+  defect.
+  - Affected tests: `AuthFlowTests.Logout_racing_a_refresh_always_ends_the_session` (500 instead of 204) and
+    `AuthFlowTests.Concurrent_refreshes_with_the_same_token_have_one_winner_whose_tokens_stay_valid` (500 instead of
+    409). A third test was seen failing the same way on 2026-12-11 (cookie-decision verification), again with a
+    matching deadlock: `AuthFlowTests.Repeated_concurrent_refresh_races_never_produce_two_successes_or_a_revoked_session`.
+  - The same verification measured 5 failing runs in 20 loops of the Identity integration tests, plus 1 in 7 full
+    integration runs. All 6 failures matched a deadlock.
+  - Each failure matched one `system_health` deadlock between `identity.RefreshTokens` and `identity.UserSessions`.
+  - The failure reproduces on unchanged `master` (1 run in 15).
+  - It became more frequent once the browser-session SQL Server tests (which include an 8-way concurrent refresh) ran
+    in parallel with them: 3 runs in 10.
+  - The browser concurrent-refresh test has the same exposure. It deliberately asserts exactly one 200 and 409 for
+    every loser, with no 500 tolerance, so a deadlock fails it visibly instead of being hidden.
+  - The rotation invariants held in every failed run.
+- **Organizations** uses the same configuration and is exposed in the same way.
 
 ### Where it currently shows
 
@@ -73,7 +86,8 @@ succeeds, or a deliberate, documented conflict response.
      telling the client to retry.
    - Log it as a warning with the operation, not as an unhandled error.
 4. **Regression tests (real SQL Server).**
-   - Drivers: the assignment create-vs-terminate race. Vehicles: the concurrent agreement verification.
+   - Drivers: the assignment create-vs-terminate race. Vehicles: the concurrent agreement verification. Identity: the
+     logout-vs-refresh race and the concurrent refresh tests (native and browser mode).
    - Run them many rounds under parallel load and assert no 500 at all. Then remove the 1205 tolerance from
      `DriversConcurrencyTests` and make the Vehicles test assert 409/422 only, as it does today.
    - A deterministic reproduction, for example holding a transaction open with a test interceptor, is preferable to

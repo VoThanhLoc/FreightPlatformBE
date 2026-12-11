@@ -91,6 +91,8 @@ Registration has to reveal that an identifier is taken (409). That endpoint is r
 
 ## 4. Login (`POST /api/auth/login`)
 
+> Browser clients (`X-FP-Client: browser`) receive the refresh token in an HttpOnly cookie instead of the body; see [docs/api/authentication.md](../api/authentication.md). The rules below apply to both transports.
+
 | Situation | Response |
 |---|---|
 | Unknown or malformed identifier | `401 Auth.InvalidCredentials` (a dummy BCrypt check still runs, so timing is the same) |
@@ -194,7 +196,7 @@ dotnet user-secrets set "Jwt:SigningKey" $key --project src/Host/Freight.Api
 - **Access tokens follow the session:** on every authenticated request, after JWT validation, the API checks that the token's `sid` session is active and the account `Active`. So logout, logout-all, a password change, reuse detection and suspension apply **immediately**, not after the access token expires. This costs one indexed query per request. The same query returns the user's **current** roles (section 9).
 - **Endpoints:**
   - **`POST /api/auth/logout`** (anonymous, body `{ "refreshToken": "..." }`): revokes the session that owns the token. Always returns `204` (idempotent; unknown tokens are ignored), so it can't be used to probe tokens. A logout racing a refresh is retried, so `204` always means the session is revoked.
-  - **`POST /api/auth/logout-all`** (authenticated): revokes every active session and refresh token of the current user (`LogoutAll`).
+  - **`POST /api/auth/logout-all`** (authenticated): revokes every active session and refresh token of the current user (`LogoutAll`). In browser mode it also deletes the refresh cookie ([docs/api/authentication.md](../api/authentication.md)).
   - **`POST /api/auth/change-password`** (authenticated): verifies the current password. A wrong one counts as a failed attempt, and lockout applies. It then applies the password policy, stores the new hash and **revokes every session, including the current one** (`PasswordChanged`), all in one transaction. Returns `204`; every client must sign in again.
 - Revoked sessions and tokens are **kept** for audit, with `RevokedAt`, `RevocationReason` and `RevokedByIp`. Cleaning up old rows is future work.
 
@@ -234,7 +236,9 @@ The user must sign in again to get a token with the `role` claim. Permission che
 | POST | `/api/auth/login` | anonymous, rate limited | 200 tokens | 400, 401 `Auth.InvalidCredentials`, 403 `Auth.AccountSuspended`, 429 |
 | POST | `/api/auth/refresh-token` | anonymous, rate limited | 200 tokens | 400, 401 `Auth.InvalidRefreshToken`, 409 `Auth.RefreshTokenAlreadyRotated`, 429 |
 | POST | `/api/auth/logout` | anonymous, rate limited | 204 (always) | 400 (missing body), 429 |
-| POST | `/api/auth/logout-all` | bearer | 204 | 401 |
+
+Login, refresh-token, logout and logout-all also have a browser mode (HttpOnly refresh cookie, origin-checked), documented in [docs/api/authentication.md](../api/authentication.md); browser-mode guard errors add 400 `Auth.ClientModeInvalid` / `Auth.RefreshTokenNotAllowedInBody`, 403 `Auth.BrowserOriginNotAllowed` and 415 `Auth.BrowserContentTypeInvalid`.
+| POST | `/api/auth/logout-all` | bearer | 204 (browser mode also deletes the refresh cookie) | 401; browser-mode guard errors |
 | POST | `/api/auth/change-password` | bearer, rate limited | 204 | 400 (`Auth.InvalidCurrentPassword`, policy), 401, 403 `Auth.AccountTemporarilyLocked`, 429 |
 | GET | `/api/auth/me` | bearer | 200 `UserDto` (with roles and permissions) | 401 |
 | GET | `/api/identity/users/{userId}` | bearer + `IDENTITY.USER.READ` | 200 `UserDto` | 401, 403, 404 |
@@ -314,7 +318,8 @@ Configuration (`appsettings.json`, none of it secret):
   - 5 failures lock the account for 15 min, which limits online guessing.
   - Failures are counted under concurrency: the account's `RowVersion` makes parallel attempts conflict and retry, so sending guesses in parallel cannot bypass the limit.
   - Note: an attacker who knows an identifier can keep an account locked. The per-IP rate limit reduces this.
-- **Rate limiting:** a fixed window per client IP on the auth endpoints, returning 429 ProblemDetails with `Retry-After`. Behind a reverse proxy or load balancer, configure forwarded headers, or all clients share one IP.
+- **Rate limiting:** a fixed window per client IP on the auth endpoints, returning 429 ProblemDetails with `Retry-After`. Behind a reverse proxy or load balancer, set `ReverseProxy:KnownProxies`/`KnownNetworks` so forwarded headers are trusted from the proxy only, or all clients share one IP ([docs/api/authentication.md](../api/authentication.md#reverse-proxy-and-https)).
+- **Browser clients:** the refresh token lives only in an HttpOnly, `Secure` (outside Development), `SameSite=Lax`, host-only cookie on `/api/auth`; browser-mode requests must pass an exact-origin, JSON-only, custom-header CSRF guard ([docs/api/authentication.md](../api/authentication.md)).
 - **Privilege:** no self-registration path assigns a role, and no default admin account exists. `PLATFORM_ADMIN` is granted explicitly (section 9).
 - **Errors:** ProblemDetails never contain stack traces, SQL or token-validation details. 401 responses carry no reason.
 - **Secrets:** the signing key comes only from user secrets, environment variables or a secret store, and startup fails without it. `appsettings*.json` contain no secret.

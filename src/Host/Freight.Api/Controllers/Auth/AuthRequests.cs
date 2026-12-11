@@ -18,7 +18,8 @@ public sealed record LoginRequest(
     [StringLength(100)] string? DeviceName,
     [StringLength(100)] string? DeviceId);
 
-public sealed record RefreshTokenRequest([Required, StringLength(100)] string? RefreshToken);
+/// <summary>Native mode: the refresh token (required). Browser mode: must be omitted; the cookie carries it.</summary>
+public sealed record RefreshTokenRequest([RequiredUnlessBrowserClient, StringLength(100)] string? RefreshToken);
 
 public sealed record ChangePasswordRequest(
     [Required, StringLength(128)] string? CurrentPassword,
