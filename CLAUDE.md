@@ -60,6 +60,7 @@ src/
     Identity/                    Identity.Domain / .Application / .Infrastructure / .Contracts (see docs/identity)
     Organizations/               Organizations.Domain / .Application / .Infrastructure / .Contracts (see docs/business/organizations.md)
     Vehicles/                    Vehicles.Domain / .Application / .Infrastructure / .Contracts (see docs/business/vehicles.md)
+    Drivers/                     Drivers.Domain / .Application / .Infrastructure / .Contracts (see docs/business/drivers.md)
 tests/
   UnitTests/  IntegrationTests/  ArchitectureTests/
 docs/

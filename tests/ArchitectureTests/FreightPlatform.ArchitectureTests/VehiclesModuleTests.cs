@@ -56,7 +56,7 @@ public sealed class VehiclesModuleTests
         Assert.Contains("Identity.Contracts", application.References);
         Assert.Contains("Organizations.Contracts", application.References);
 
-        // No module references Vehicles internals (nothing depends on Vehicles yet except the host).
+        // No module references Vehicles internals; other modules (Drivers) may use Vehicles.Contracts only.
         Assert.All(SolutionScanner.Projects.Where(p => p.Module is not "Vehicles" and not ProjectModel.HostModule), project =>
             Assert.DoesNotContain(project.References, reference => reference.StartsWith("Vehicles.", StringComparison.Ordinal) && reference != "Vehicles.Contracts"));
     }

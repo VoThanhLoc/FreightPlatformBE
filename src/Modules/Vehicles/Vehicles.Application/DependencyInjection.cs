@@ -32,8 +32,9 @@ public static class DependencyInjection
         services.AddScoped<CheckEligibilityHandler>();
         services.AddScoped<VerificationHandler>();
 
-        // Public contract for other modules.
+        // Public contracts for other modules.
         services.AddScoped<IVehicleEligibilityService, VehicleEligibilityService>();
+        services.AddScoped<IVehicleDirectory, VehicleDirectory>();
         return services;
     }
 }

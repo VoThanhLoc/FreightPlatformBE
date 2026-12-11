@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Drivers.UnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Drivers.Domain\Drivers.Domain.csproj" />
+    <ProjectReference Include="..\Drivers.Contracts\Drivers.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.Application\BuildingBlocks.Application.csproj" />
+    <!-- Dependencies on other modules: their public contracts only (account, organization and vehicle facts), never their internals. -->
+    <ProjectReference Include="..\..\Identity\Identity.Contracts\Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Organizations\Organizations.Contracts\Organizations.Contracts.csproj" />
+    <ProjectReference Include="..\..\Vehicles\Vehicles.Contracts\Vehicles.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

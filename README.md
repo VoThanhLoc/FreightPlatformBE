@@ -20,6 +20,7 @@ One backend API serves every client:
 | Authentication | JWT bearer access tokens + rotating refresh tokens, BCrypt passwords, see [docs/identity](docs/identity/README.md) |
 | Organizations | Organizations, memberships, organization-scoped roles and invitations, see [docs/business/organizations.md](docs/business/organizations.md) and [docs/architecture/modules.md](docs/architecture/modules.md) |
 | Vehicles | Vehicles, ownership, operating agreements, documents, inspections, eligibility, see [docs/business/vehicles.md](docs/business/vehicles.md) and [docs/api/vehicles.md](docs/api/vehicles.md) |
+| Drivers | Driver profiles, licences and verification, organization affiliations, vehicle assignments, documents, eligibility, see [docs/business/drivers.md](docs/business/drivers.md) and [docs/api/drivers.md](docs/api/drivers.md) |
 | Package management | Central Package Management (`Directory.Packages.props`) |
 
 ## Solution structure
@@ -52,18 +53,24 @@ FreightPlatformBE/
 │       │   ├── Organizations.Application/
 │       │   ├── Organizations.Infrastructure/ # OrganizationsDbContext (schema organizations), migrations
 │       │   └── Organizations.Contracts/     # public interfaces for other modules (IOrganizationDirectory)
-│       └── Vehicles/                       # vehicles, ownership, operating agreements, documents, inspections, eligibility
-│           ├── Vehicles.Domain/
-│           ├── Vehicles.Application/
-│           ├── Vehicles.Infrastructure/    # VehiclesDbContext (schema vehicles), migrations
-│           └── Vehicles.Contracts/         # IVehicleEligibilityService, inspection-expiring integration event
+│       ├── Vehicles/                       # vehicles, ownership, operating agreements, documents, inspections, eligibility
+│       │   ├── Vehicles.Domain/
+│       │   ├── Vehicles.Application/
+│       │   ├── Vehicles.Infrastructure/    # VehiclesDbContext (schema vehicles), migrations
+│       │   └── Vehicles.Contracts/         # IVehicleEligibilityService, IVehicleDirectory, inspection-expiring event
+│       └── Drivers/                        # driver profiles, licences, affiliations, vehicle assignments, eligibility
+│           ├── Drivers.Domain/
+│           ├── Drivers.Application/
+│           ├── Drivers.Infrastructure/     # DriversDbContext (schema drivers), migrations
+│           └── Drivers.Contracts/          # IDriverEligibilityService, licence-expiring integration event
 ├── tests/
 │   ├── UnitTests/
 │   │   ├── BuildingBlocks.UnitTests/       # BuildingBlocks unit tests
 │   │   ├── Freight.Api.UnitTests/          # API mapping and authorization unit tests
 │   │   ├── Identity.UnitTests/             # Identity domain, use cases and security unit tests
 │   │   ├── Organizations.UnitTests/        # Organizations domain, authorization matrix and use-case unit tests
-│   │   └── Vehicles.UnitTests/             # Vehicles domain, authorization and use-case unit tests
+│   │   ├── Vehicles.UnitTests/             # Vehicles domain, authorization and use-case unit tests
+│   │   └── Drivers.UnitTests/              # Drivers domain, authorization and use-case unit tests
 │   ├── IntegrationTests/
 │   │   └── Freight.Api.IntegrationTests/   # in-memory API pipeline tests (WebApplicationFactory)
 │   └── ArchitectureTests/

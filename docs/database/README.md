@@ -3,10 +3,11 @@
 FreightPlatform uses **one SQL Server database** (`FreightPlatformDb`) shared by all modules. Each business module owns
 **its own DbContext, schema, entity configurations and migrations**. There is no central DbContext.
 
-> Status (BE-07): three modules use the persistence foundation:
+> Status (BE-08): four modules use the persistence foundation:
 > - **Identity**: `IdentityDbContext`, schema `identity`, migration `InitialIdentity` (see [docs/identity](../identity/README.md)).
 > - **Organizations**: `OrganizationsDbContext`, schema `organizations`, migration `InitialOrganizations` (see [section 11](#11-organizations-schema)).
 > - **Vehicles**: `VehiclesDbContext`, schema `vehicles`, migration `InitialVehicles` (see [section 12](#12-vehicles-schema)).
+> - **Drivers**: `DriversDbContext`, schema `drivers`, migration `InitialDrivers` (see [section 13](#13-drivers-schema)).
 >
 > Other modules follow the same design when they are added.
 
@@ -94,12 +95,12 @@ services.AddSqlServerModuleDbContext<IdentityDbContext>(connectionString, schema
 
 ## 5. Per-module schema ownership
 
-| Module | Schema | DbContext (Identity, Organizations and Vehicles exist) |
+| Module | Schema | DbContext (Identity, Organizations, Vehicles and Drivers exist) |
 |---|---|---|
 | Identity | `identity` | `IdentityDbContext` (implemented, BE-05) |
 | Organizations | `organizations` | `OrganizationsDbContext` (implemented, BE-06) |
 | Vehicles | `vehicles` | `VehiclesDbContext` (implemented, BE-07) |
-| Drivers | `drivers` | `DriversDbContext` |
+| Drivers | `drivers` | `DriversDbContext` (implemented, BE-08) |
 | Shipments | `shipments` | `ShipmentsDbContext` |
 | Quotations | `quotations` | `QuotationsDbContext` |
 | Contracts | `contracts` | `ContractsDbContext` |
@@ -137,6 +138,7 @@ dotnet ef migrations add InitialCreate `
 dotnet ef database update --project src/Modules/Identity/Identity.Infrastructure --startup-project src/Host/Freight.Api --context IdentityDbContext -- --environment Development
 dotnet ef database update --project src/Modules/Organizations/Organizations.Infrastructure --startup-project src/Host/Freight.Api --context OrganizationsDbContext -- --environment Development
 dotnet ef database update --project src/Modules/Vehicles/Vehicles.Infrastructure --startup-project src/Host/Freight.Api --context VehiclesDbContext -- --environment Development
+dotnet ef database update --project src/Modules/Drivers/Drivers.Infrastructure --startup-project src/Host/Freight.Api --context DriversDbContext -- --environment Development
 
 # List / remove the last unapplied migration
 dotnet ef migrations list   --project src/Modules/Identity/Identity.Infrastructure --startup-project src/Host/Freight.Api --context IdentityDbContext -- --environment Development
@@ -282,4 +284,51 @@ In total: 10 tables, 32 indexes (9 unique), 13 foreign keys and 12 check constra
   one history row, 6 types, 8 bodies and 29 pairs.
 - **Applying it.** Run it with `QUOTED_IDENTIFIER ON` (`sqlcmd -I`) because of the filtered indexes, or use the
   `database update` command in section 7.
+- **Tests.** The opt-in SQL Server integration tests apply it to temporary databases.
+
+## 13. Drivers schema
+
+`DriversDbContext` (`src/Modules/Drivers/Drivers.Infrastructure`), migration `20261211012338_InitialDrivers`, history
+table `drivers.__EFMigrationsHistory`. Business rules: [docs/business/drivers.md](../business/drivers.md).
+
+| Table | Purpose | Keys, constraints and indexes |
+|---|---|---|
+| `LicenseClasses` | Licence classes (20 seeded, fixed ids) | PK `Id`; **unique** `Code`; `decimal(12,2)` weight limits |
+| `Drivers` | Driver profiles | **unique** `UserId` (one profile per account); **unique** `DriverCode`; check `CK_Drivers_ProfessionalSinceYear`; `RowVersion` (aggregate concurrency token) |
+| `DriverLicenses` | Licence records and history | FK → Drivers, → LicenseClasses, → DriverDocuments; **unique filtered** `UX_DriverLicenses_Driver_Number_Class_IssuedOn_OnRecord` on `(DriverId, LicenseNumber, LicenseClassId, IssuedOn)` `WHERE Status IN ('DRAFT','PENDING_VERIFICATION','VERIFIED')` (per driver: other drivers' drafts never collide); indexes `(LicenseNumber, Status)`, `(Status, SubmittedAt)` (queue); check `CK_DriverLicenses_Dates` (`ExpiresOn > IssuedOn`) |
+| `DriverAffiliations` | Affiliations and history | FK → Drivers; **unique filtered** `UX_DriverAffiliations_DriverId_OrganizationId_Open` `WHERE Status <> 'TERMINATED'`; index `(OrganizationId, Status)`; check `CK_DriverAffiliations_Period` |
+| `DriverVehicleAssignments` | Assignments and history | FK → Drivers; **unique filtered** `UX_DriverVehicleAssignments_DriverId_OpenEnded` `WHERE Status = 'ACTIVE' AND EndDate IS NULL` and `UX_DriverVehicleAssignments_VehicleId_Primary_OpenEnded` `WHERE Status = 'ACTIVE' AND AssignmentType = 'PRIMARY' AND EndDate IS NULL`; indexes `(DriverId, Status)`, `(VehicleId, Status)`, `(AssignedByPartyId, AssignedByPartyType, Status)`; checks `CK_…_Period`, `CK_…_AssignedBy`; `RowVersion` |
+| `ConcurrencyLocks` | Lock rows per driver, vehicle and licence number (scope `DRIVER`, `VEHICLE`, `LICENSE_NUMBER`; for a number, `ScopeId` is a SHA-256-derived id, not the number) | PK `(Scope, ScopeId)`; `RowVersion` |
+| `DriverDocuments` | Document metadata | FK → Drivers; **unique** `FileStorageKey`; index `(DriverId, DocumentType, Status)`; checks `FileSize > 0`, dates; `RowVersion` |
+| `LicenseExpiryReminders` | Scheduled reminders (outbox-like, not yet dispatched) | FK → Drivers, → DriverLicenses; **unique** `(LicenseId, ReminderType)` (idempotency); filtered index `(Status, DueAt) WHERE Status = 'PENDING'`; check on `AttemptCount`; `RowVersion` |
+| `DriverAuditEntries` | Append-only audit trail (no licence numbers) | indexes `(DriverId, OccurredAt)`, `(ActorUserId, OccurredAt)` |
+
+In total: 9 tables plus the history table, 22 indexes (9 unique, of which 4 filtered; plus 1 filtered non-unique), 8
+foreign keys and 8 check constraints, all inside `drivers`.
+
+- **No cross-module keys.** User, organization and vehicle ids are plain `uniqueidentifier` columns. Enum values are
+  stored as UPPER_SNAKE codes (`varchar(40)`). Restrict-only foreign keys: nothing is hard-deleted.
+- **No cross-driver licence-number index.** A number belongs to one driver once pending or verified, but one driver
+  legitimately has several records with the same number (classes, renewals), so no unique index can express it. Submit
+  and verify check it under the `LICENSE_NUMBER` lock row instead (integration tests race both).
+- **No "one verified record per class" index.** That rule is enforced by the driver aggregate under its row version: EF
+  Core does not order the two updates of a renewal (new record verified, old one superseded) inside a batch, so a
+  filtered unique index could reject a valid renewal.
+- **Transactions and concurrency.** One `SaveChanges` per use case. `DriversUnitOfWork` bumps `Drivers.RowVersion`
+  whenever a licence record or affiliation changes; assignment changes, the use cases that end assignments, and licence
+  submission/verification read and touch `ConcurrencyLocks` rows before reading what they decide on. Stale decisions and
+  races become `409 Driver.ConcurrentModification` and write nothing (integration tests race profile creation,
+  assignments, assignment creation against termination/deactivation/suspension, and licence submission/verification).
+- **Logging.** EF Core's "save failed" log entry is disabled for this context: SQL Server's duplicate-key message would
+  quote a licence number.
+
+**Application status.**
+
+- **Not applied.** The migration is part of the repository but has **not** been applied to the development
+  `FreightPlatformDb`.
+- **Review script.** `dotnet ef migrations script --idempotent --project src/Modules/Drivers/Drivers.Infrastructure --startup-project src/Host/Freight.Api --context DriversDbContext --output artifacts/sql/drivers-InitialDrivers.sql`
+  (`artifacts/` is git-ignored). It only creates schema `drivers`, its history table, the 9 tables with their indexes and
+  constraints, and the licence-class seed. It reads and alters nothing in other schemas and contains no `DROP`.
+- **Applying it.** Run the script with `QUOTED_IDENTIFIER ON` (`sqlcmd -I`) because of the filtered indexes, or use the
+  `database update` command in section 7. Apply Drivers after Vehicles (no database dependency, but the API needs both).
 - **Tests.** The opt-in SQL Server integration tests apply it to temporary databases.

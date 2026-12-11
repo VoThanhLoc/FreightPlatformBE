@@ -1,5 +1,6 @@
 using BuildingBlocks.Infrastructure;
 using BuildingBlocks.Infrastructure.Persistence;
+using Drivers.Infrastructure;
 using Freight.Api.Authentication;
 using Freight.Api.Authorization;
 using Freight.Api.Extensions;
@@ -17,6 +18,7 @@ builder.Services.AddBuildingBlocksInfrastructure();
 builder.Services.AddIdentityModule(builder.Configuration, databaseConnectionString);
 builder.Services.AddOrganizationsModule(builder.Configuration, databaseConnectionString);
 builder.Services.AddVehiclesModule(databaseConnectionString);
+builder.Services.AddDriversModule(databaseConnectionString);
 
 builder.Services.AddApiErrorHandling();
 builder.Services.AddApiAuthentication();

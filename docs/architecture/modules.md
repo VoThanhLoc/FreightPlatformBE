@@ -10,13 +10,15 @@ The rules are in [CLAUDE.md](../../CLAUDE.md#2-architecture); `tests/Architectur
 | Identity | `Identity.Domain`, `.Application`, `.Infrastructure`, `.Contracts` | `identity` | `AddIdentityModule` | [identity](../identity/README.md) |
 | Organizations | `Organizations.Domain`, `.Application`, `.Infrastructure`, `.Contracts` | `organizations` | `AddOrganizationsModule` | [business/organizations](../business/organizations.md), [api/organizations](../api/organizations.md) |
 | Vehicles | `Vehicles.Domain`, `.Application`, `.Infrastructure`, `.Contracts` | `vehicles` | `AddVehiclesModule` | [business/vehicles](../business/vehicles.md), [api/vehicles](../api/vehicles.md) |
+| Drivers | `Drivers.Domain`, `.Application`, `.Infrastructure`, `.Contracts` | `drivers` | `AddDriversModule` | [business/drivers](../business/drivers.md), [api/drivers](../api/drivers.md) |
 
 ## Dependency graph
 
 ```
 Freight.Api ──► Identity.Application, Identity.Infrastructure
             ├─► Organizations.Application, Organizations.Infrastructure
-            └─► Vehicles.Application, Vehicles.Infrastructure
+            ├─► Vehicles.Application, Vehicles.Infrastructure
+            └─► Drivers.Application, Drivers.Infrastructure
 
 Organizations.Infrastructure ──► Organizations.Application ──► Organizations.Domain ──► BuildingBlocks.Domain
                              ├─► Organizations.Contracts       │
@@ -30,13 +32,23 @@ Vehicles.Infrastructure ──► Vehicles.Application ──► Vehicles.Domain
                                                           ├─► Identity.Contracts
                                                           └─► Organizations.Contracts
 
+Drivers.Infrastructure ──► Drivers.Application ──► Drivers.Domain ──► BuildingBlocks.Domain
+                       └─► BuildingBlocks.Infrastructure │
+                                                        ├─► Drivers.Contracts ──► BuildingBlocks.Contracts
+                                                        ├─► BuildingBlocks.Application
+                                                        ├─► Identity.Contracts
+                                                        ├─► Organizations.Contracts
+                                                        └─► Vehicles.Contracts
+
 Identity.Infrastructure      ──► Identity.Contracts        (implements IUserDirectory)
 Organizations.Infrastructure ──► Organizations.Contracts   (implements IOrganizationDirectory)
+Vehicles.Application         ──► Vehicles.Contracts        (implements IVehicleDirectory)
 Identity.Contracts, Organizations.Contracts ──► (nothing)
 ```
 
-The module graph is acyclic: Vehicles depends on the Identity and Organizations contracts, Organizations on Identity's
-contracts, and neither Identity nor Organizations knows anything about Vehicles.
+The module graph is acyclic: Drivers depends on the Identity, Organizations and Vehicles contracts, Vehicles on the
+Identity and Organizations contracts, Organizations on Identity's contracts, and no module knows anything about the
+modules that depend on it.
 ## Identity → Organizations integration
 
 | Need of Organizations | How it is met |
@@ -89,3 +101,38 @@ Forbidden, and checked by `VehiclesModuleTests`:
 
 The integration test `The_migration_creates_only_the_vehicles_schema_with_its_own_history_and_seeded_master_data` checks
 that no foreign key leaves the schema.
+
+## Identity, Organizations and Vehicles → Drivers integration
+
+| Need of Drivers | How it is met |
+|---|---|
+| The acting user | `ICurrentUser`, never taken from the request. |
+| The caller's organizations and roles there | `IOrganizationDirectory.ListActiveMembershipsAsync`. Drivers maps role codes to its own `DRIVERS.*` permissions (`DriverRolePolicy`). |
+| Consent to an affiliation | The driver's own active membership with the `DRIVER` role, from `IOrganizationDirectory.ListActiveMembershipsAsync(driverUserId)` (it exists only after the driver accepted the organization's invitation). |
+| Account active? Display names | `IUserDirectory.GetUserAsync`, `IUserDirectory.GetFullNamesAsync`. |
+| Organization active? | `IOrganizationDirectory.GetOrganizationAsync`. |
+| Who may assign drivers to a vehicle, and its weight/trailer/type for licence coverage | `Vehicles.Contracts.IVehicleDirectory.GetVehicleFactsAsync` (BE-08): the vehicle's type code, status, design gross weight, trailer facts, its verified owner and the operators of agreements in effect today. No plate, documents or history. |
+| Referencing users, organizations, vehicles | `UserId`, `OrganizationId`, `VehicleId`, `AssignedByPartyId`, `…ByUserId` columns, with no foreign keys out of `drivers`. |
+
+`IVehicleDirectory` is read-only and additive: implemented in Vehicles.Application over the existing vehicle aggregate
+(`AuthorizedAgreementsOn`), registered by `AddVehiclesModule`. Vehicles' domain, use cases and migrations are unchanged.
+
+Drivers publishes `Drivers.Contracts`:
+
+- `IDriverEligibilityService`: for future Shipments and Transport, to be called again at dispatch time (an `ACTIVE`
+  assignment is not a permission to drive). It does no caller authorization; null means an unknown driver, and an unknown
+  vehicle is the blocking reason `VEHICLE_NOT_FOUND`.
+- `DriverLicenseExpiringIntegrationEvent`: for a future Notifications module. Nothing publishes it yet; see
+  [business/drivers.md, section 7](../business/drivers.md#7-licence-expiry-reminders).
+
+Forbidden, and checked by `DriversModuleTests`:
+
+- Drivers referencing or loading another module's Domain, Application or Infrastructure.
+- Any constructor taking `IdentityDbContext`, `OrganizationsDbContext` or `VehiclesDbContext`.
+- `DriversDbContext` mapping anything outside `Drivers.Domain` or schema `drivers`.
+- An anonymous Drivers endpoint, or a role-restricted Drivers controller other than platform verification (`PLATFORM_ADMIN`).
+- A Drivers endpoint not scoped to `me`, `{driverId}`, `{organizationId}` or `{assignmentId}`, apart from the
+  caller-scoped listings, assignment creation and the licence-class catalogue.
+
+The integration test `The_migration_creates_only_the_drivers_schema_with_its_own_history_and_seeded_licence_classes`
+checks that no foreign key leaves the schema.
