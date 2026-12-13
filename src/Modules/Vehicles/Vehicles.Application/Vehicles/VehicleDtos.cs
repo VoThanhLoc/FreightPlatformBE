@@ -1,3 +1,4 @@
+using Vehicles.Application.Access;
 using Vehicles.Domain.Common;
 using Vehicles.Domain.MasterData;
 using Vehicles.Domain.Vehicles;
@@ -12,6 +13,11 @@ public sealed record UpdateVehicleCommand(Guid VehicleId, Common.VehicleSpecific
 public sealed record VehicleSummaryDto(Guid Id, string VehicleCode, string LicensePlate, string VehicleType, string? BodyType, string Status, string Relation, DateTimeOffset UpdatedAt);
 
 /// <param name="OwnershipStatus"><c>VERIFIED</c>, <c>PENDING_VERIFICATION</c> or <c>NOT_VERIFIED</c>.</param>
+/// <param name="Relation"><c>MANAGER</c> (the managing party grants the caller VEHICLES.VEHICLE.READ) or <c>OPERATOR</c>.</param>
+/// <param name="Permissions">
+/// The current caller's effective vehicle-wide permissions on this vehicle (<see cref="VehicleAccess.EffectivePermissions"/>),
+/// computed for every response. Informational for clients: the API authorizes every request on its own.
+/// </param>
 public sealed record VehicleDto(
     Guid Id,
     string VehicleCode,
@@ -36,19 +42,22 @@ public sealed record VehicleDto(
     string Status,
     string OwnershipStatus,
     string Relation,
+    IReadOnlyList<string> Permissions,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
 {
-    public static VehicleDto From(Vehicle vehicle, IReadOnlyList<VehicleType> types, IReadOnlyList<VehicleBodyType> bodies, bool managed)
+    /// <summary>The vehicle as seen by the caller whose <paramref name="access"/> was evaluated on this same aggregate.</summary>
+    public static VehicleDto From(Vehicle vehicle, VehicleAccess access, IReadOnlyList<VehicleType> types, IReadOnlyList<VehicleBodyType> bodies)
     {
         ArgumentNullException.ThrowIfNull(vehicle);
+        ArgumentNullException.ThrowIfNull(access);
         var ownership = vehicle.VerifiedOwnership is not null ? "VERIFIED" : vehicle.PendingOwnershipClaim is not null ? "PENDING_VERIFICATION" : "NOT_VERIFIED";
         return new VehicleDto(
             vehicle.Id, vehicle.VehicleCode, vehicle.LicensePlate, TypeCode(types, vehicle.VehicleTypeId), BodyCode(bodies, vehicle.VehicleBodyTypeId),
             vehicle.Manufacturer, vehicle.Model, vehicle.ManufactureYear, vehicle.Color, vehicle.DesignGrossWeight, vehicle.PayloadCapacity,
             vehicle.Length, vehicle.Width, vehicle.Height, vehicle.Volume, vehicle.HasTrailer, Code(vehicle.TrailerType), vehicle.TrailerGrossWeight,
-            Code(vehicle.TransmissionType), Code(vehicle.SpecialVehicleType), EnumCode.ToCode(vehicle.Status), ownership, RelationCode(managed),
-            vehicle.CreatedAt, vehicle.UpdatedAt);
+            Code(vehicle.TransmissionType), Code(vehicle.SpecialVehicleType), EnumCode.ToCode(vehicle.Status), ownership,
+            RelationCode(access.ManagerCan(VehiclePermissions.VehicleRead)), access.EffectivePermissions(), vehicle.CreatedAt, vehicle.UpdatedAt);
     }
 
     internal static string RelationCode(bool managed) => managed ? "MANAGER" : "OPERATOR";

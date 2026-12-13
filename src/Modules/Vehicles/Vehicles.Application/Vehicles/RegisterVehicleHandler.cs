@@ -74,7 +74,7 @@ public sealed partial class RegisterVehicleHandler(
 
         LogRegistered(vehicle.Id, caller.UserId, EnumCode.ToCode(claimant.Type));
         var (types, bodies) = await masterData.GetAllAsync(cancellationToken);
-        return Result.Success(VehicleDto.From(vehicle, types, bodies, managed: true));
+        return Result.Success(VehicleDto.From(vehicle, VehicleAccess.Evaluate(vehicle, caller, Text.UtcDate(now)), types, bodies));
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Vehicle {VehicleId} registered by user {UserId} for a {OwnerType} owner (claim pending verification)")]

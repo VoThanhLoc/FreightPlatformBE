@@ -53,6 +53,23 @@ public sealed class VehicleAccess
 
     public bool CanRead(string permission) => ManagerCan(permission) || OperatorCan(permission);
 
+    /// <summary>
+    /// The caller's vehicle-wide permissions on this vehicle, for clients to decide which actions to offer. Informational
+    /// only: every use case still runs its own check. Derived from this evaluation, never persisted or put in a token:
+    /// <list type="bullet">
+    /// <item>Read permissions (<see cref="VehiclePermissions.ReadPermissions"/>): held through the managing party or an
+    /// operator party (<see cref="CanRead"/>). Which documents and agreements an operator sees stays filtered by the use cases.</item>
+    /// <item>Management permissions (<see cref="VehiclePermissions.ManagePermissions"/>): held through the managing party,
+    /// and only while it is active (<see cref="RequireManagerChange"/>). An operator's right to terminate its own agreement
+    /// is decided per agreement and is never listed here.</item>
+    /// </list>
+    /// Without a relation the list is empty. Codes are in <see cref="VehiclePermissions.All"/> order.
+    /// </summary>
+    public IReadOnlyList<string> EffectivePermissions() =>
+        VehiclePermissions.All
+            .Where(p => VehiclePermissions.ManagePermissions.Contains(p) ? RequireManagerChange(p) is null : CanRead(p))
+            .ToList();
+
     /// <summary>The grant through which the caller is a party (owner or operator) of <paramref name="agreement"/> with <paramref name="permission"/>.</summary>
     public static PartyGrant? AgreementPartyGrant(VehicleOperatingAgreement agreement, VehicleCaller caller, string permission)
     {

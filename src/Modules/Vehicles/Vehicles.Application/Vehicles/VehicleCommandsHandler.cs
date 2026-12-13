@@ -37,7 +37,7 @@ public sealed class VehicleCommandsHandler(
 
         vehicle.UpdateSpecification(parsed.Value.Classification, parsed.Value.Specification, now);
         auditLog.Add(VehicleAuditEntry.Record(vehicle.Id, caller.UserId, VehicleAuditAction.VehicleUpdated, now, vehicle.Id));
-        return await SaveAsync(vehicle, cancellationToken);
+        return await SaveAsync(loaded.Value, cancellationToken);
     }
 
     /// <summary>
@@ -66,10 +66,11 @@ public sealed class VehicleCommandsHandler(
         }
 
         auditLog.Add(VehicleAuditEntry.Record(vehicle.Id, caller.UserId, VehicleAuditAction.VehicleStatusChanged, now, vehicle.Id, EnumCode.ToCode(target)));
-        return await SaveAsync(vehicle, cancellationToken);
+        return await SaveAsync(loaded.Value, cancellationToken);
     }
 
-    private async Task<Result<VehicleDto>> SaveAsync(Vehicle vehicle, CancellationToken cancellationToken)
+    /// <summary>Saves, then re-evaluates the caller's access on the changed aggregate so the response reflects its new state.</summary>
+    private async Task<Result<VehicleDto>> SaveAsync(VehicleContext context, CancellationToken cancellationToken)
     {
         if (SaveResults.ToError(await unitOfWork.SaveChangesAsync(cancellationToken)) is { } error)
         {
@@ -77,6 +78,7 @@ public sealed class VehicleCommandsHandler(
         }
 
         var (types, bodies) = await masterData.GetAllAsync(cancellationToken);
-        return Result.Success(VehicleDto.From(vehicle, types, bodies, managed: true));
+        var access = VehicleAccess.Evaluate(context.Vehicle, context.Caller, context.Today);
+        return Result.Success(VehicleDto.From(context.Vehicle, access, types, bodies));
     }
 }

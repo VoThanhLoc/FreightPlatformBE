@@ -14,10 +14,32 @@ vehicle the caller is unrelated to is always **404**.
 |---|---|---|---|
 | POST | `/api/vehicles` | Register a vehicle plus its ownership claim (`ownerType` `USER` = caller, or `ORGANIZATION` + `ownerOrganizationId`) | 201 `VehicleDto` |
 | GET | `/api/vehicles` | Vehicles the caller manages or operates; filters `status`, `licensePlate` (prefix, normalized), `vehicleType`, `bodyType` | 200 page of `VehicleSummaryDto` (`relation`: `MANAGER`/`OPERATOR`) |
-| GET | `/api/vehicles/{vehicleId}` | Details, ownership status (`VERIFIED`/`PENDING_VERIFICATION`/`NOT_VERIFIED`), relation | 200 `VehicleDto` |
-| PUT | `/api/vehicles/{vehicleId}` | Update the specification (the plate is immutable) | 200 |
-| POST | `/api/vehicles/{vehicleId}/status` | `{ status }`: `ACTIVE`, `INACTIVE`, `DECOMMISSIONED` (final) | 200 |
+| GET | `/api/vehicles/{vehicleId}` | Details, ownership status (`VERIFIED`/`PENDING_VERIFICATION`/`NOT_VERIFIED`), relation, permissions | 200 `VehicleDto` |
+| PUT | `/api/vehicles/{vehicleId}` | Update the specification (the plate is immutable) | 200 `VehicleDto` |
+| POST | `/api/vehicles/{vehicleId}/status` | `{ status }`: `ACTIVE`, `INACTIVE`, `DECOMMISSIONED` (final) | 200 `VehicleDto` |
 | GET | `/api/vehicle-types` | Vehicle types (with compatible body codes) and body types | 200 |
+
+### `VehicleDto.permissions`
+
+Every response that returns a `VehicleDto` (the four rows above that say so) carries `permissions`. This is the
+**current caller's** effective vehicle-wide permissions on **that vehicle**, as `VEHICLES.*` codes in catalogue order:
+
+```json
+{ "id": "…", "status": "ACTIVE", "ownershipStatus": "VERIFIED", "relation": "OPERATOR",
+  "permissions": ["VEHICLES.VEHICLE.READ", "VEHICLES.AGREEMENT.READ"] }
+```
+
+- The API computes it for each response, from the caller's current memberships and the vehicle's current ownership and
+  agreements. After a change the response is evaluated again, so it reflects the new state. It is never stored and is
+  not a JWT claim. A value sent by a client is never read.
+- It only helps a client decide which actions to show. The API still authorizes every request on its own (404 / 403 /
+  422), so clients must handle those errors.
+- The exact rules are in [business/vehicles.md, section 4](../business/vehicles.md#effective-permissions-in-vehicledto).
+  In short:
+  - Management codes appear only through the managing party, and only while that party is active.
+  - An operator only ever gets read codes.
+  - States the client can see in the DTO, such as `DECOMMISSIONED`, are not folded into the list.
+- `VehicleSummaryDto` (the list) carries no permissions. Open the vehicle to read them.
 
 ## Ownership: `api/vehicles/{vehicleId}/ownerships`
 

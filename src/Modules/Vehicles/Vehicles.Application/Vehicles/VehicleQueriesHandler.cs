@@ -26,7 +26,7 @@ public sealed class VehicleQueriesHandler(
         }
 
         var (types, bodies) = await masterData.GetAllAsync(cancellationToken);
-        return Result.Success(VehicleDto.From(loaded.Value.Vehicle, types, bodies, loaded.Value.Access.ManagerCan(VehiclePermissions.VehicleRead)));
+        return Result.Success(VehicleDto.From(loaded.Value.Vehicle, loaded.Value.Access, types, bodies));
     }
 
     /// <summary>

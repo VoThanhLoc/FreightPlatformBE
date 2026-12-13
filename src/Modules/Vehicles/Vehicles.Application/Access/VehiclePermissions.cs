@@ -15,4 +15,10 @@ public static class VehiclePermissions
     public const string AgreementManage = "VEHICLES.AGREEMENT.MANAGE";
 
     public static readonly IReadOnlyList<string> All = [VehicleRead, VehicleManage, DocumentRead, OwnershipManage, AgreementRead, AgreementManage];
+
+    /// <summary>Permissions for reading, which an operator party can also hold.</summary>
+    public static readonly IReadOnlySet<string> ReadPermissions = new HashSet<string>([VehicleRead, DocumentRead, AgreementRead], StringComparer.Ordinal);
+
+    /// <summary>Permissions for changes, used only through the managing party and only while that party is active.</summary>
+    public static readonly IReadOnlySet<string> ManagePermissions = new HashSet<string>([VehicleManage, OwnershipManage, AgreementManage], StringComparer.Ordinal);
 }

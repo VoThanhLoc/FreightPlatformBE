@@ -200,6 +200,41 @@ The permissions are named `VEHICLES.<permission>`. What each operation needs:
 | Terminate an agreement | AGREEMENT.MANAGE | yes, AGREEMENT.MANAGE in the operator party |
 | Verify / reject ownership, agreements, inspections | – | – (global `PLATFORM_ADMIN` only) |
 
+### Effective permissions in VehicleDto
+
+`VehicleDto.permissions` tells clients which vehicle-wide permissions the **current caller** holds on **that vehicle**.
+`VehicleAccess.EffectivePermissions()` computes it from the same evaluation the use cases use (`VehicleAccess.Evaluate`
+over the loaded aggregate and the caller's grants):
+
+| Permission | Listed when |
+|---|---|
+| VEHICLE.READ, DOCUMENT.READ, AGREEMENT.READ | held through the managing party **or** an operator party (`CanRead`) |
+| VEHICLE.MANAGE, OWNERSHIP.MANAGE, AGREEMENT.MANAGE | held through the managing party **and** that party is active (`RequireManagerChange` passes) |
+
+- **Per caller, per vehicle, per response.**
+  - The list is computed on every `GET`, `POST /api/vehicles`, `PUT` and `POST …/status` response.
+  - After a change, access is evaluated again on the changed aggregate.
+  - It is never persisted and never put into a JWT, and client-supplied values are never read.
+  - A caller with no relation to the vehicle gets an empty list. In practice that caller gets a 404 and no DTO at all.
+- **Informational only.** It decides which actions a client offers. Backend authorization stays authoritative: every use
+  case still runs its own `RequireRead`, `RequireManagerChange`, agreement-party or document-type check.
+- **What it does not represent:**
+  - **Agreement termination by an operator:** decided per agreement (`AGREEMENT.MANAGE` in the operator party). It is
+    never listed as vehicle-wide `AGREEMENT.MANAGE`.
+  - **Ownership history:** managing party only. Use `relation == MANAGER`, which means the managing party grants
+    `VEHICLE.READ`.
+  - **Visible documents and agreements:** an operator's `DOCUMENT.READ` and `AGREEMENT.READ` cover only the documents
+    and agreements the existing endpoints return to it.
+  - **Domain state:** a decommissioned vehicle keeps its permissions, but every change returns 422
+    `Vehicle.Decommissioned`. A pending registration claimant holds the management permissions, but creating an
+    agreement returns 422 `Agreement.OwnershipNotVerified` until ownership is verified. Clients read these states from
+    `status` and `ownershipStatus`.
+- **Situations:**
+  - **Suspended or closed managing organization:** read codes only.
+  - **Pending transfer claimant:** no relation (404) until verification. After a verified transfer, the previous owner
+    and the operators it had granted get 404.
+  - **`PLATFORM_ADMIN`:** adds nothing.
+
 Platform verification:
 
 - Verification endpoints are restricted to the global `PLATFORM_ADMIN` role, which is read from the database on every
