@@ -96,6 +96,13 @@ public sealed class VehicleOperatingAgreement : Entity<Guid>
     public bool IsInEffectOn(DateOnly today) =>
         StatusOn(today) == AgreementStatus.Active && StartDate <= today;
 
+    /// <summary>
+    /// Whether the agreement's status on <paramref name="today"/> still allows termination: draft, pending verification or
+    /// active (an active agreement past its end date is expired and cannot be terminated).
+    /// </summary>
+    public bool IsTerminableOn(DateOnly today) =>
+        StatusOn(today) is AgreementStatus.Draft or AgreementStatus.PendingVerification or AgreementStatus.Active;
+
     /// <summary>Whether the two agreements' periods share at least one day.</summary>
     public bool Overlaps(VehicleOperatingAgreement other)
     {
@@ -135,7 +142,7 @@ public sealed class VehicleOperatingAgreement : Entity<Guid>
 
     internal void Terminate(Guid terminatedByUserId, string? reason, DateTimeOffset now)
     {
-        if (StatusOn(Text.UtcDate(now)) is not (AgreementStatus.Draft or AgreementStatus.PendingVerification or AgreementStatus.Active))
+        if (!IsTerminableOn(Text.UtcDate(now)))
         {
             throw new DomainException("Agreement.NotTerminable", "Only a draft, pending or active agreement can be terminated.");
         }

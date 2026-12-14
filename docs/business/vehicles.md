@@ -101,7 +101,8 @@ Rules:
 
 - **Verified owner required.** An agreement can only be created once ownership is verified. The owner side is the verified
   owner at creation time.
-- **Owner change.** Verifying an agreement re-checks that the owner is unchanged. After a verified transfer, agreements
+- **Owner change.** Submitting and verifying an agreement both check that its owner is still the verified owner
+  (`422 Agreement.OwnerChanged`), so a draft granted before a transfer never reaches the review queue and stays `DRAFT`. After a verified transfer, agreements
   granted by the previous owner stay on record (either party may still terminate them) but **authorize nothing**: their
   operator loses access to the vehicle, and eligibility blocks with `NO_ACTIVE_OPERATING_AGREEMENT` plus
   `OPERATING_AGREEMENT_OWNER_CHANGED` until the new owner creates its own agreement. Such an agreement still counts as a
@@ -196,8 +197,9 @@ The permissions are named `VEHICLES.<permission>`. What each operation needs:
 | Ownership history | VEHICLE.READ | no |
 | Read documents | DOCUMENT.READ (all types) | DOCUMENT.READ, only `VEHICLE_REGISTRATION`, `VEHICLE_INSURANCE`, `INSPECTION_CERTIFICATE`; others 404 |
 | Create / submit agreements | AGREEMENT.MANAGE | no |
+| Look up an operator (`user-lookup` / `organization-directory` with `vehicleId`, [api/lookups.md](../api/lookups.md)) | AGREEMENT.MANAGE, same check as creation | no |
 | Read agreements | AGREEMENT.READ (all) | AGREEMENT.READ, own agreements only |
-| Terminate an agreement | AGREEMENT.MANAGE | yes, AGREEMENT.MANAGE in the operator party |
+| Terminate an agreement | AGREEMENT.MANAGE | yes, AGREEMENT.MANAGE in the operator party (the agreement's owner party may too, also after a transfer; see `canTerminate` below) |
 | Verify / reject ownership, agreements, inspections | – | – (global `PLATFORM_ADMIN` only) |
 
 ### Effective permissions in VehicleDto
@@ -219,8 +221,8 @@ over the loaded aggregate and the caller's grants):
 - **Informational only.** It decides which actions a client offers. Backend authorization stays authoritative: every use
   case still runs its own `RequireRead`, `RequireManagerChange`, agreement-party or document-type check.
 - **What it does not represent:**
-  - **Agreement termination by an operator:** decided per agreement (`AGREEMENT.MANAGE` in the operator party). It is
-    never listed as vehicle-wide `AGREEMENT.MANAGE`.
+  - **Agreement termination by an operator or a previous owner:** decided per agreement and reported as
+    `AgreementDto.canTerminate` (below). It is never listed as vehicle-wide `AGREEMENT.MANAGE`.
   - **Ownership history:** managing party only. Use `relation == MANAGER`, which means the managing party grants
     `VEHICLE.READ`.
   - **Visible documents and agreements:** an operator's `DOCUMENT.READ` and `AGREEMENT.READ` cover only the documents
@@ -229,6 +231,45 @@ over the loaded aggregate and the caller's grants):
     `Vehicle.Decommissioned`. A pending registration claimant holds the management permissions, but creating an
     agreement returns 422 `Agreement.OwnershipNotVerified` until ownership is verified. Clients read these states from
     `status` and `ownershipStatus`.
+
+### `AgreementDto.canTerminate`
+
+Each agreement in a response carries `canTerminate`. It tells clients whether the **current caller** can terminate
+**that agreement** now. Clients must use it, and must not infer termination from role names, memberships or
+`VehicleDto.permissions`. `AgreementTermination` (Vehicles.Application) computes it with the same rule the terminate
+use case runs, checking these conditions in order:
+
+1. **The party the caller acts through:**
+   - the vehicle's **current managing party**, when the caller holds `AGREEMENT.MANAGE` there;
+   - otherwise the agreement's **owner party**, then its **operator party**, the first where the caller holds
+     `AGREEMENT.MANAGE` (OWNER or ADMIN of an organization, or the user themself for an individual party).
+
+   The managing party takes precedence, as it does in the terminate use case. If it holds the permission but is
+   inactive, the result is false even when the caller is also an active operator. No party: false.
+2. That party is **active**: a suspended or closed organization gives false.
+3. The vehicle is **not decommissioned**.
+4. The agreement's status **as of today** is `DRAFT`, `PENDING_VERIFICATION` or `ACTIVE`. `REJECTED`, `EXPIRED` (including
+   an active agreement past its end date) and `TERMINATED` give false.
+
+What this means in practice:
+- **Previous owner after a transfer.** It stays the agreement's owner party, so it may still terminate its old
+  agreements. This is the manual clean-up the business decided on. It gains **no** access to the vehicle.
+- **New managing party.** It may terminate agreements its predecessor granted.
+- **Platform reviewers.** `PLATFORM_ADMIN` grants nothing here. In the review queue and the verify/reject responses the
+  flag is computed for the reviewer with the same party rule, so it is false unless the reviewer happens to be an
+  authorized party.
+
+**Where it appears.** The flag is computed per request on every response that carries an `AgreementDto`:
+- create, submit and terminate;
+- agreement detail, the vehicle's agreement list and `GET /api/vehicle-operating-agreements`;
+- the platform review queue, and the verify and reject responses.
+
+**Cost.** Per-vehicle endpoints compute it on the aggregate they already loaded. The cross-vehicle listings get the
+vehicle's managing party and status from the **same SQL query** as the page, so there is no query per agreement; an
+integration test checks the command count.
+
+**Informational only.** The terminate endpoint re-checks everything, and the reason text is validated only there. A
+request sent anyway gets the usual 404 / 403 / 422.
 - **Situations:**
   - **Suspended or closed managing organization:** read codes only.
   - **Pending transfer claimant:** no relation (404) until verification. After a verified transfer, the previous owner

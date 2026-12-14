@@ -57,14 +57,27 @@ public sealed partial class VerificationHandler(
                 .Map(p => new PendingVerificationDto<OwnershipDto>(p.Item.VehicleId, p.VehicleCode, p.LicensePlate, OwnershipDto.From(p.Item))));
     }
 
+    /// <summary>
+    /// The queue of agreements to review. <c>CanTerminate</c> is evaluated for the reviewer with the ordinary party-based
+    /// rule: <c>PLATFORM_ADMIN</c> confers no right to terminate, so it is true only where the reviewer is also an
+    /// authorized party (and such a reviewer could not verify that agreement anyway).
+    /// </summary>
     public async Task<Result<PagedResult<PendingVerificationDto<AgreementDto>>>> ListPendingAgreementsAsync(int? page, int? pageSize, CancellationToken cancellationToken)
     {
         var paging = PageRequest.Create(page, pageSize);
+        if (paging.IsFailure)
+        {
+            return Result.Failure<PagedResult<PendingVerificationDto<AgreementDto>>>(paging.Error);
+        }
+
         var today = Text.UtcDate(clock.UtcNow);
-        return paging.IsFailure
-            ? Result.Failure<PagedResult<PendingVerificationDto<AgreementDto>>>(paging.Error)
-            : Result.Success((await readStore.ListPendingAgreementsAsync(paging.Value, cancellationToken))
-                .Map(p => new PendingVerificationDto<AgreementDto>(p.Item.VehicleId, p.VehicleCode, p.LicensePlate, AgreementDto.From(p.Item, today))));
+        var reviewer = await callers.ResolveAsync(cancellationToken);
+        return Result.Success((await readStore.ListPendingAgreementsAsync(paging.Value, cancellationToken))
+            .Map(p => new PendingVerificationDto<AgreementDto>(
+                p.Agreement.VehicleId,
+                p.VehicleCode,
+                p.LicensePlate,
+                AgreementDto.From(p.Agreement, today, AgreementTermination.CanTerminate(p.Agreement, p.ManagingParty, p.VehicleDecommissioned, reviewer, today)))));
     }
 
     public async Task<Result<PagedResult<PendingVerificationDto<InspectionDto>>>> ListPendingInspectionsAsync(int? page, int? pageSize, CancellationToken cancellationToken)
@@ -129,7 +142,7 @@ public sealed partial class VerificationHandler(
         }
 
         auditLog.Add(VehicleAuditEntry.Record(vehicle.Id, reviewer.UserId, reason is null ? VehicleAuditAction.AgreementVerified : VehicleAuditAction.AgreementRejected, now, agreementId));
-        return await SaveAsync(vehicle.Id, reviewer.UserId, "operating agreement", reason is null, () => AgreementDto.From(agreement, Text.UtcDate(now)), cancellationToken);
+        return await SaveAsync(vehicle.Id, reviewer.UserId, "operating agreement", reason is null, () => AgreementDto.From(agreement, Text.UtcDate(now), AgreementTermination.CanTerminate(agreement, vehicle.ManagingParty, vehicle.IsDecommissioned, reviewer, Text.UtcDate(now))), cancellationToken);
     }
 
     private async Task<Result<InspectionDto>> ReviewInspectionAsync(Guid vehicleId, Guid inspectionId, string? reason, CancellationToken cancellationToken)

@@ -113,6 +113,17 @@ internal sealed class InMemoryOrganizationsStore :
                 .Select(x => new UserOrganization(x.Organization, x.Member!.Id, x.Organization.RoleCodesOf(x.Member))),
             page));
 
+    /// <summary>Same rules as the SQL query: active only, code prefix or name fragment, ignoring case, by name then id.</summary>
+    public Task<PagedResult<Organization>> SearchActiveOrganizationsAsync(string search, OrganizationType? type, PageRequest page, CancellationToken cancellationToken) =>
+        Task.FromResult(Page(
+            Organizations
+                .Where(o => o.Status == OrganizationStatus.Active)
+                .Where(o => o.OrganizationCode.StartsWith(search, StringComparison.OrdinalIgnoreCase) || o.OrganizationName.Contains(search, StringComparison.OrdinalIgnoreCase))
+                .Where(o => type is null || o.OrganizationType == type)
+                .OrderBy(o => o.OrganizationName, StringComparer.Ordinal)
+                .ThenBy(o => o.Id),
+            page));
+
     public Task<PagedResult<MemberSummary>> ListMembersAsync(Guid organizationId, OrganizationMemberStatus? status, string? roleCode, PageRequest page, CancellationToken cancellationToken)
     {
         var organization = Organizations.Single(o => o.Id == organizationId);

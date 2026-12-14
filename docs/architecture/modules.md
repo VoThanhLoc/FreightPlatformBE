@@ -136,3 +136,22 @@ Forbidden, and checked by `DriversModuleTests`:
 
 The integration test `The_migration_creates_only_the_drivers_schema_with_its_own_history_and_seeded_licence_classes`
 checks that no foreign key leaves the schema.
+
+## Party lookups: authorization coordinated by the host
+
+`GET /api/identity/user-lookup` (Identity) and `GET /api/organization-directory` (Organizations) let a client choose an
+agreement operator or an affiliation driver ([api/lookups.md](../api/lookups.md)). They must be restricted to callers who
+may manage the resource the choice is for. Those permissions are **party-scoped** (`VEHICLES.AGREEMENT.MANAGE`,
+`DRIVERS.AFFILIATION.MANAGE`) and owned by Vehicles and Drivers. Identity and Organizations must not depend on either,
+and a global `[HasPermission]` check would be wrong: it only sees global Identity roles. So:
+
+| Piece | Where | What it does |
+|---|---|---|
+| `ResourceAccessResult` / `ResourceAccessOutcome` | `BuildingBlocks.Contracts` | A module-neutral verdict: allowed, or not found / forbidden / rejected, with the owning module's error code and message. |
+| `IVehicleAgreementAuthorization` | `Vehicles.Contracts`, implemented in Vehicles.Application | Runs the **same** check as agreement creation (`VehicleContextLoader.ForManagerChangeAsync(vehicleId, AGREEMENT.MANAGE)`). |
+| `IDriverAffiliationAuthorization` | `Drivers.Contracts`, implemented in Drivers.Application | Runs the **same** check as affiliation creation (`RequireOrganizationChange(organizationId, AFFILIATION.MANAGE)`). |
+| `LookupContextAuthorizer` | `Freight.Api` (composition root) | Requires exactly one context (`vehicleId` or `organizationId`), calls the owning module's contract, and maps the verdict to the standard `Error`. The status mapping stays in `ResultHttpMapper`. |
+
+The lookup handlers in Identity and Organizations do no caller authorization of their own. The host authorizes before
+calling them. The module graph is unchanged: no module gains a reference, and the dependency graph above still holds.
+Unit tests check that each contract's verdict matches the error its module's create use case returns for the same caller.

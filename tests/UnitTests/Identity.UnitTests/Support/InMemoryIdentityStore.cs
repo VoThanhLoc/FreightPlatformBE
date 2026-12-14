@@ -1,4 +1,6 @@
 using Identity.Application.Abstractions;
+using Identity.Application.Common;
+using Identity.Application.Users;
 using Identity.Domain.Sessions;
 using Identity.Domain.Users;
 
@@ -33,6 +35,13 @@ internal sealed class InMemoryIdentityStore : IUserRepository, IUserSessionRepos
 
     public Task<User?> GetByNormalizedPhoneNumberAsync(string normalizedPhoneNumber, CancellationToken cancellationToken) =>
         Task.FromResult(Users.SingleOrDefault(u => u.NormalizedPhoneNumber == normalizedPhoneNumber));
+
+    public Task<UserLookupDto?> FindActiveForLookupAsync(AccountIdentifier identifier, CancellationToken cancellationToken) =>
+        Task.FromResult(Users
+            .Where(u => u.Status == UserStatus.Active)
+            .Where(u => identifier.Email is { } email ? u.NormalizedEmail == email.Normalized : u.NormalizedPhoneNumber == identifier.PhoneNumber?.Normalized)
+            .Select(u => new UserLookupDto(u.Id, u.Profile.FullName))
+            .SingleOrDefault());
 
     public Task<bool> IsEmailRegisteredAsync(string normalizedEmail, CancellationToken cancellationToken) =>
         Task.FromResult(Users.Any(u => u.NormalizedEmail == normalizedEmail));

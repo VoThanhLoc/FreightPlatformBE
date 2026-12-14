@@ -16,6 +16,7 @@ public static class DependencyInjection
         services.AddScoped<LogoutAllHandler>();
         services.AddScoped<ChangePasswordHandler>();
         services.AddScoped<GetUserHandler>();
+        services.AddScoped<LookupUserHandler>();
         services.AddScoped<UserPermissionService>();
         return services;
     }

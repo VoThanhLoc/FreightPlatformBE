@@ -20,6 +20,7 @@ public static class DependencyInjection
         services.AddScoped<UpdateOrganizationHandler>();
         services.AddScoped<ListMyOrganizationsHandler>();
         services.AddScoped<ListOrganizationRolesHandler>();
+        services.AddScoped<SearchOrganizationDirectoryHandler>();
 
         services.AddScoped<ListMembersHandler>();
         services.AddScoped<GetMemberHandler>();

@@ -99,6 +99,9 @@ later migration; a deactivated class no longer accepts new records and turns eli
 affiliation per driver and organization; re-affiliating after termination creates a new record, so the history is kept.
 The start may be up to one year ahead. The organization terminates; the driver resigns
 (`POST /api/drivers/me/affiliations/{id}/resign`). Terminating ends that organization's active assignments of the driver.
+The organization picks the driver through the shared user lookup (`GET /api/identity/user-lookup?organizationId=…`,
+for callers holding `DRIVERS.AFFILIATION.MANAGE` there). It finds an active account by exact e-mail address or phone number.
+The affiliation rules above are unchanged and still checked when the affiliation is created ([api/lookups.md](../api/lookups.md)).
 
 ### Assignments
 

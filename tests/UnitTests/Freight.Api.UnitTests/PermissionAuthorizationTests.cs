@@ -93,6 +93,8 @@ public sealed class PermissionAuthorizationTests
 
         public Task<User?> GetByNormalizedPhoneNumberAsync(string normalizedPhoneNumber, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<UserLookupDto?> FindActiveForLookupAsync(Identity.Application.Common.AccountIdentifier identifier, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<bool> IsEmailRegisteredAsync(string normalizedEmail, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<bool> IsPhoneNumberRegisteredAsync(string normalizedPhoneNumber, CancellationToken cancellationToken) => throw new NotSupportedException();

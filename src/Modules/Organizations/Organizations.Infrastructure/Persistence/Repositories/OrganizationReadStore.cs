@@ -46,6 +46,28 @@ internal sealed class OrganizationReadStore(OrganizationsDbContext context) : IO
         return result.Map(x => new UserOrganization(x.Organization, x.MemberId, roles.GetValueOrDefault(x.MemberId, [])));
     }
 
+    /// <remarks>
+    /// Case-insensitive whatever the column collation: codes are stored upper-case (<see cref="Organization.NormalizeCode"/>),
+    /// so the code prefix is compared upper-case and can use the unique code index; the name is compared with <c>UPPER</c>
+    /// on both sides. The name fragment match (<c>LIKE '%…%'</c>) cannot use an index and may scan the organizations table;
+    /// no name index exists by design for now. EF Core passes the search as a parameter and escapes LIKE wildcards in it.
+    /// </remarks>
+    public Task<PagedResult<Organization>> SearchActiveOrganizationsAsync(string search, OrganizationType? type, PageRequest page, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(search);
+        var upper = search.ToUpperInvariant();
+        var query = context.Organizations.AsNoTracking()
+            .Where(o => o.Status == OrganizationStatus.Active
+                && (o.OrganizationCode.StartsWith(upper) || o.OrganizationName.ToUpper().Contains(upper)));
+
+        if (type is { } organizationType)
+        {
+            query = query.Where(o => o.OrganizationType == organizationType);
+        }
+
+        return query.OrderBy(o => o.OrganizationName).ThenBy(o => o.Id).ToPagedAsync(page, cancellationToken);
+    }
+
     public async Task<PagedResult<MemberSummary>> ListMembersAsync(Guid organizationId, OrganizationMemberStatus? status, string? roleCode, PageRequest page, CancellationToken cancellationToken)
     {
         var query = context.OrganizationMembers.AsNoTracking().Where(m => m.OrganizationId == organizationId);

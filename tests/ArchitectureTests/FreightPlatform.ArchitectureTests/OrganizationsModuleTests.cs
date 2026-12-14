@@ -55,16 +55,17 @@ public sealed class OrganizationsModuleTests
 
     /// <summary>
     /// Inventory of the Organizations HTTP surface: no action is anonymous (the host requires authentication by default),
-    /// and every action except the four listed is scoped to <c>{organizationId}</c>, whose membership the use case checks.
+    /// and every action except the five listed is scoped to <c>{organizationId}</c>, whose membership the use case checks.
+    /// The organization directory is scoped to a <c>vehicleId</c> instead (LookupContextAuthorizer, covered by its own tests).
     /// </summary>
     [Fact]
     public void Organizations_endpoints_are_authenticated_and_organization_scoped()
     {
-        string[] unscoped = ["POST api/organizations", "GET api/organizations", "POST api/organization-invitations/accept", "POST api/organization-invitations/reject"];
+        string[] unscoped = ["POST api/organizations", "GET api/organizations", "POST api/organization-invitations/accept", "POST api/organization-invitations/reject", "GET api/organization-directory"];
         var controllers = typeof(Freight.Api.Extensions.ResultHttpMapper).Assembly.GetTypes()
             .Where(t => t.IsSubclassOf(typeof(Microsoft.AspNetCore.Mvc.ControllerBase)) && t.Name.StartsWith("Organization", StringComparison.Ordinal))
             .ToList();
-        Assert.Equal(5, controllers.Count);
+        Assert.Equal(6, controllers.Count);
 
         var endpoints = new List<string>();
         foreach (var controller in controllers)
@@ -91,7 +92,7 @@ public sealed class OrganizationsModuleTests
             }
         }
 
-        Assert.Equal(27, endpoints.Count);
+        Assert.Equal(28, endpoints.Count);
         Assert.Equal(endpoints.Count, endpoints.Distinct().Count());
         Assert.All(unscoped, u => Assert.Contains(u, endpoints));
     }

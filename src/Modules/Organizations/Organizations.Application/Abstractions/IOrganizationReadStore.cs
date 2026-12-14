@@ -18,6 +18,12 @@ public interface IOrganizationReadStore
     Task<PagedResult<UserOrganization>> ListOrganizationsOfUserAsync(Guid userId, OrganizationType? type, PageRequest page, CancellationToken cancellationToken);
 
     /// <summary>
+    /// <b>Active</b> organizations whose code starts with, or whose name contains, <paramref name="search"/> (case-insensitive;
+    /// already trimmed and length-checked), optionally of one type, by name then id. Regardless of membership.
+    /// </summary>
+    Task<PagedResult<Organization>> SearchActiveOrganizationsAsync(string search, OrganizationType? type, PageRequest page, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Members of the organization, by join date. Without a status filter, current (active and suspended) members only;
     /// removed memberships are listed only when filtering by the removed status.
     /// </summary>

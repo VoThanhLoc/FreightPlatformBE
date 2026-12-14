@@ -34,7 +34,15 @@ public sealed record AgreementDto(
     string? VehicleCode = null,
     string? LicensePlate = null)
 {
-    public static AgreementDto From(VehicleOperatingAgreement agreement, DateOnly today, string? vehicleCode = null, string? licensePlate = null)
+    /// <summary>
+    /// Whether the <b>current caller</b> can terminate this agreement now (<see cref="Access.AgreementTermination.CanTerminate"/>):
+    /// computed per request, for clients to decide whether to offer the action. Informational only: the terminate
+    /// endpoint re-checks everything.
+    /// </summary>
+    public bool CanTerminate { get; init; }
+
+    /// <param name="canTerminate">From <see cref="Access.AgreementTermination.CanTerminate"/> for the caller; required so no response omits it.</param>
+    public static AgreementDto From(VehicleOperatingAgreement agreement, DateOnly today, bool canTerminate, string? vehicleCode = null, string? licensePlate = null)
     {
         ArgumentNullException.ThrowIfNull(agreement);
         return new AgreementDto(
@@ -42,6 +50,9 @@ public sealed record AgreementDto(
             EnumCode.ToCode(agreement.OperatorType), agreement.OperatorUserId, agreement.OperatorOrganizationId, EnumCode.ToCode(agreement.AgreementType),
             AgreementRights.IsExclusive(agreement.AgreementType), agreement.StartDate, agreement.EndDate, EnumCode.ToCode(agreement.StatusOn(today)),
             agreement.AgreementDocumentId, agreement.SubmittedAt, agreement.VerifiedAt, agreement.VerifiedByUserId, agreement.RejectionReason,
-            agreement.TerminatedAt, agreement.TerminationReason, agreement.CreatedAt, agreement.UpdatedAt, vehicleCode, licensePlate);
+            agreement.TerminatedAt, agreement.TerminationReason, agreement.CreatedAt, agreement.UpdatedAt, vehicleCode, licensePlate)
+        {
+            CanTerminate = canTerminate,
+        };
     }
 }

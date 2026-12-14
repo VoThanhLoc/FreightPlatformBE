@@ -114,6 +114,16 @@ The matrix and the rules live in `Organizations.Domain.Roles.OrganizationRolePol
 - Changes to memberships and roles are authorized against the **loaded aggregate** that will be saved. The organization row's version makes the save fail with **409** `Organization.ConcurrentModification` if another request changed members or roles in the meantime, for example if the actor was demoted or a concurrent removal took away the last owner.
 - No global role bypasses this. A `PLATFORM_ADMIN` without a membership gets 404 like anyone else. Platform-operator access will come from the Administration module.
 
+**Organization directory (the one exception to membership scoping).** A vehicle owner who chooses an organization as the operator of an operating agreement has to find organizations they are not a member of. `GET /api/organization-directory` supports that, with these limits:
+- **Search.** A code prefix or name fragment of at least 2 characters. Results are paged, at most 20 per page.
+- **Minimal output.** Only **active** organizations are returned, with id, code, name and type. There are no members, tax code, contacts or dates.
+- **Scope.** The caller must be choosing an operator for a vehicle whose agreements they may manage (`VEHICLES.AGREEMENT.MANAGE`, evaluated by Vehicles).
+- **Rate limit.** 30 lookups per user per minute.
+- **No new eligibility rules.** Membership is not required, and no organization type (for example `TRANSPORT_COMPANY`) is required. Agreement creation still checks the organization: one that is suspended or closed by then is refused with `Party.NotFound`.
+- **Performance.** The name match is a contains search with no index, so it may scan the organizations table. Adding a name index was deliberately deferred.
+
+Contract: [api/lookups.md](../api/lookups.md).
+
 **Auditing.** Sensitive operations write an `OrganizationAuditLog` row in the same transaction: organization created or updated; member suspended, reactivated, removed or joined; role assigned or removed; ownership transferred; invitation created, revoked, accepted or rejected; document registered or archived; address added, updated or deleted. Selected operations are also logged through `ILogger`. Tokens and hashes are never written to the audit log or to the application logs.
 
 ## 5. Invitation flow

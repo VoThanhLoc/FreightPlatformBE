@@ -70,7 +70,7 @@ public sealed class AgreementHandler(
 
         var agreement = vehicle.CreateOperatingAgreement(operatorParty, type, command.StartDate, command.EndDate, command.AgreementDocumentId, caller.UserId, now);
         auditLog.Add(VehicleAuditEntry.Record(vehicle.Id, caller.UserId, VehicleAuditAction.AgreementCreated, now, agreement.Id, $"{EnumCode.ToCode(type)} {operatorParty}"));
-        return await SaveAsync(agreement, loaded.Value.Today, cancellationToken);
+        return await SaveAsync(agreement, loaded.Value, cancellationToken);
     }
 
     /// <summary>Submits a draft for verification after checking it does not conflict with an active agreement.</summary>
@@ -90,7 +90,7 @@ public sealed class AgreementHandler(
 
         var agreement = vehicle.SubmitOperatingAgreement(agreementId, now);
         auditLog.Add(VehicleAuditEntry.Record(vehicle.Id, caller.UserId, VehicleAuditAction.AgreementSubmitted, now, agreement.Id));
-        return await SaveAsync(agreement, loaded.Value.Today, cancellationToken);
+        return await SaveAsync(agreement, loaded.Value, cancellationToken);
     }
 
     public async Task<Result<AgreementDto>> TerminateAsync(Guid vehicleId, Guid agreementId, string? reason, CancellationToken cancellationToken)
@@ -103,9 +103,7 @@ public sealed class AgreementHandler(
 
         var (vehicle, caller, access, now) = loaded.Value;
         var agreement = vehicle.FindAgreementOrNull(agreementId);
-        var grant = agreement is null ? null
-            : access.ManagerCan(VehiclePermissions.AgreementManage) ? access.Manager
-            : VehicleAccess.AgreementPartyGrant(agreement, caller, VehiclePermissions.AgreementManage);
+        var grant = agreement is null ? null : AgreementTermination.GrantFor(agreement, vehicle.ManagingParty, caller);
         if (grant is null)
         {
             return Result.Failure<AgreementDto>(Denied(access, agreement, caller));
@@ -118,7 +116,7 @@ public sealed class AgreementHandler(
 
         vehicle.TerminateOperatingAgreement(agreementId, caller.UserId, reason, now);
         auditLog.Add(VehicleAuditEntry.Record(vehicle.Id, caller.UserId, VehicleAuditAction.AgreementTerminated, now, agreementId));
-        return await SaveAsync(agreement!, loaded.Value.Today, cancellationToken);
+        return await SaveAsync(agreement!, loaded.Value, cancellationToken);
     }
 
     /// <summary>One agreement, for the managing party or a party of the agreement (VEHICLES.AGREEMENT.READ).</summary>
@@ -137,7 +135,7 @@ public sealed class AgreementHandler(
             return Result.Failure<AgreementDto>(Denied(access, agreement, caller));
         }
 
-        return Result.Success(AgreementDto.From(agreement, loaded.Value.Today));
+        return Result.Success(ToDto(agreement, loaded.Value));
     }
 
     /// <summary>All agreements of the vehicle for the managing party; an operator sees only the agreements it is party to.</summary>
@@ -168,13 +166,15 @@ public sealed class AgreementHandler(
             .ToList();
         if (!managerView && visible.Count == 0)
         {
-            return Result.Failure<PagedResult<AgreementDto>>(access.IsRelated || vehicle.OperatingAgreements.Any(a => caller.IsOrBelongsTo(a.Operator)) ? VehicleErrors.Forbidden : VehicleErrors.NotFound);
+            // Same relation rule as Denied: a party to any agreement (owner or operator side; the owner side matters after a
+            // transfer, when the previous owner is no longer the managing party) gets 403, anyone else 404.
+            return Result.Failure<PagedResult<AgreementDto>>(access.IsRelated || vehicle.OperatingAgreements.Any(a => caller.IsOrBelongsTo(a.Owner) || caller.IsOrBelongsTo(a.Operator)) ? VehicleErrors.Forbidden : VehicleErrors.NotFound);
         }
 
         return Result.Success(visible
             .Where(a => statusFilter is null || a.StatusOn(today) == statusFilter)
             .OrderByDescending(a => a.StartDate).ThenByDescending(a => a.CreatedAt)
-            .Select(a => AgreementDto.From(a, today))
+            .Select(a => ToDto(a, loaded.Value))
             .ToList()
             .ToPaged(paging.Value));
     }
@@ -212,7 +212,7 @@ public sealed class AgreementHandler(
             today,
             paging.Value,
             cancellationToken);
-        return Result.Success(result.Map(item => AgreementDto.From(item.Agreement, today, item.VehicleCode, item.LicensePlate)));
+        return Result.Success(result.Map(item => ToDto(item, caller, today)));
     }
 
     private static Error Denied(VehicleAccess access, VehicleOperatingAgreement? agreement, VehicleCaller caller) =>
@@ -237,8 +237,16 @@ public sealed class AgreementHandler(
         return true;
     }
 
-    private async Task<Result<AgreementDto>> SaveAsync(VehicleOperatingAgreement agreement, DateOnly today, CancellationToken cancellationToken) =>
+    private async Task<Result<AgreementDto>> SaveAsync(VehicleOperatingAgreement agreement, VehicleContext context, CancellationToken cancellationToken) =>
         SaveResults.ToError(await unitOfWork.SaveChangesAsync(cancellationToken)) is { } error
             ? Result.Failure<AgreementDto>(error)
-            : Result.Success(AgreementDto.From(agreement, today));
+            : Result.Success(ToDto(agreement, context));
+
+    /// <summary>An agreement of the loaded vehicle, with <c>CanTerminate</c> evaluated for the caller on the same aggregate (no extra query).</summary>
+    private static AgreementDto ToDto(VehicleOperatingAgreement agreement, VehicleContext context) =>
+        AgreementDto.From(agreement, context.Today, AgreementTermination.CanTerminate(agreement, context.Vehicle.ManagingParty, context.Vehicle.IsDecommissioned, context.Caller, context.Today));
+
+    /// <summary>A cross-vehicle row: the read store projected the vehicle's managing party and status in the same query.</summary>
+    private static AgreementDto ToDto(AgreementListItem item, VehicleCaller caller, DateOnly today) =>
+        AgreementDto.From(item.Agreement, today, AgreementTermination.CanTerminate(item.Agreement, item.ManagingParty, item.VehicleDecommissioned, caller, today), item.VehicleCode, item.LicensePlate);
 }

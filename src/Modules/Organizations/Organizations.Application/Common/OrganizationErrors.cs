@@ -17,7 +17,9 @@ public static class OrganizationErrors
 
     public static readonly Error TypeInvalid = Error.Validation("Organization.TypeInvalid", "The organization type must be one of SHIPPER, TRANSPORT_COMPANY, WAREHOUSE_OPERATOR or OTHER.");
 
-    public static readonly Error CodeAlreadyExists = Error.Conflict("Organization.CodeAlreadyExists", "An organization with this code already exists.");
+    public static readonly Error DirectorySearchInvalid = Error.Validation("OrganizationDirectory.SearchInvalid", "The search text must be 2 to 100 characters.");
+
+    public static readonly Error CodeAlreadyExists =Error.Conflict("Organization.CodeAlreadyExists", "An organization with this code already exists.");
 
     public static readonly Error ConcurrentModification = Error.Conflict("Organization.ConcurrentModification", "The organization was changed by another request at the same time. Reload and try again.");
 

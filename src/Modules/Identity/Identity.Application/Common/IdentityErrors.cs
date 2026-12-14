@@ -33,5 +33,8 @@ public static class IdentityErrors
 
     public static readonly Error PasswordUnchanged = Error.Validation("Auth.PasswordUnchanged", "The new password must be different from the current password.");
 
+    /// <summary>Also returned by the user lookup for a suspended account, so a lookup never reveals that one exists.</summary>
     public static readonly Error UserNotFound = Error.NotFound("User.NotFound", "The user was not found.");
+
+    public static readonly Error LookupIdentifierInvalid = Error.Validation("User.LookupIdentifierInvalid", "Provide exactly one valid e-mail address or international phone number, for example +84901234567.");
 }

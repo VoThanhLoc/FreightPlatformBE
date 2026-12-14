@@ -40,13 +40,15 @@ Enum values are UPPER_SNAKE codes, accepted case-insensitively (`TRANSPORT_COMPA
 | `PUT /api/organizations/{orgId}/addresses/{addressId}` | ADDRESS.MANAGE | 200 `OrganizationAddressDto` |
 | `DELETE /api/organizations/{orgId}/addresses/{addressId}` | ADDRESS.MANAGE | 204 |
 
+**Organization directory.** `GET /api/organization-directory?vehicleId=&search=&type=&page=&pageSize=` is the one organization endpoint that is not scoped to the caller's memberships. It lists **active** organizations by code prefix or name fragment, returning only id, code, name and type, at most 20 per page. It serves choosing the operator of a vehicle operating agreement, and so requires a `vehicleId` whose agreements the caller may manage (`VEHICLES.AGREEMENT.MANAGE`, evaluated by Vehicles). It is limited to 30 lookups per user per minute. Contract, errors (`OrganizationDirectory.SearchInvalid`, `Organization.TypeInvalid`, `Paging.Invalid` with a maximum page size of 20) and privacy rules: [lookups.md](lookups.md).
+
 Permission names are abbreviated: the full form is `ORGANIZATIONS.<name>`. **Outrank** means the caller's highest role ranks above the target member's. A member can never be their own target. **Grantable** means the role ranks strictly below the caller's own, and is never OWNER.
 
 ## Error codes
 
 | Status | errorCode |
 |---|---|
-| 400 | `Organization.CodeInvalid`, `Organization.TypeInvalid`, `Organization.NameInvalid`, `Organization.TaxCodeInvalid`, `Organization.EmailInvalid`, `Organization.PhoneNumberInvalid`, `OrganizationRole.Unknown`, `OrganizationMember.StatusInvalid`, `Invitation.RecipientRequired`, `Invitation.RecipientEmailInvalid`, `Invitation.RecipientPhoneInvalid`, `Invitation.TokenRequired`, `Invitation.StatusInvalid`, `Document.TypeInvalid`, `Document.StatusInvalid`, `Document.FileNameInvalid`, `Document.ContentTypeNotAllowed`, `Document.FileSizeInvalid`, `Address.TypeInvalid`, `Address.*Invalid`, `Address.CoordinatesIncomplete`, `Address.CoordinatesOutOfRange`, `Paging.Invalid` |
+| 400 | `OrganizationDirectory.SearchInvalid`, `Organization.CodeInvalid`, `Organization.TypeInvalid`, `Organization.NameInvalid`, `Organization.TaxCodeInvalid`, `Organization.EmailInvalid`, `Organization.PhoneNumberInvalid`, `OrganizationRole.Unknown`, `OrganizationMember.StatusInvalid`, `Invitation.RecipientRequired`, `Invitation.RecipientEmailInvalid`, `Invitation.RecipientPhoneInvalid`, `Invitation.TokenRequired`, `Invitation.StatusInvalid`, `Document.TypeInvalid`, `Document.StatusInvalid`, `Document.FileNameInvalid`, `Document.ContentTypeNotAllowed`, `Document.FileSizeInvalid`, `Address.TypeInvalid`, `Address.*Invalid`, `Address.CoordinatesIncomplete`, `Address.CoordinatesOutOfRange`, `Paging.Invalid` |
 | 403 | `Organization.Forbidden`, `OrganizationRole.NotGrantable`, `OrganizationMember.NotManageable`, `Invitation.RecipientMismatch`, `Invitation.AccountInactive` |
 | 404 | `Organization.NotFound` (also: not a member), `OrganizationMember.NotFound`, `Invitation.NotFound`, `Document.NotFound`, `Address.NotFound` |
 | 409 | `Organization.CodeAlreadyExists`, `Organization.ConcurrentModification`, `OrganizationMember.AlreadyMember`, `Invitation.AlreadyPending`, `Address.RegisteredAddressExists` |

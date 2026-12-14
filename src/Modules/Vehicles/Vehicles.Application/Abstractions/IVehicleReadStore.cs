@@ -21,7 +21,8 @@ public interface IVehicleReadStore
 
     Task<PagedResult<PendingItem<VehicleOwnership>>> ListPendingOwnershipsAsync(PageRequest page, CancellationToken cancellationToken);
 
-    Task<PagedResult<PendingItem<VehicleOperatingAgreement>>> ListPendingAgreementsAsync(PageRequest page, CancellationToken cancellationToken);
+    /// <summary>Agreements pending verification, oldest submission first, with the vehicle facts needed for <c>CanTerminate</c>.</summary>
+    Task<PagedResult<AgreementListItem>> ListPendingAgreementsAsync(PageRequest page, CancellationToken cancellationToken);
 
     Task<PagedResult<PendingItem<VehicleInspection>>> ListPendingInspectionsAsync(PageRequest page, CancellationToken cancellationToken);
 }
@@ -32,7 +33,11 @@ public sealed record VehicleListFilter(DateOnly Today, VehicleStatus? Status = n
 /// <summary>A vehicle (no child records loaded) and whether the caller manages it (otherwise only operates it).</summary>
 public sealed record VehicleListItem(Vehicle Vehicle, bool Managed);
 
-public sealed record AgreementListItem(VehicleOperatingAgreement Agreement, string VehicleCode, string LicensePlate);
+/// <summary>
+/// An agreement with its vehicle, projected in the same query: the vehicle's current <paramref name="ManagingParty"/> (as
+/// <c>Vehicle.ManagingParty</c>) and whether it is decommissioned, so <c>CanTerminate</c> needs no query per row.
+/// </summary>
+public sealed record AgreementListItem(VehicleOperatingAgreement Agreement, string VehicleCode, string LicensePlate, PartyReference ManagingParty, bool VehicleDecommissioned);
 
 /// <summary>A record waiting for a platform operator, with the vehicle it belongs to.</summary>
 public sealed record PendingItem<T>(T Item, string VehicleCode, string LicensePlate);

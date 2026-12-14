@@ -43,6 +43,8 @@ internal sealed class VehiclesTestHarness
 
     public AgreementHandler Agreements() => new(Loader, Callers, Store, Store, Parties, Store, Store, Clock);
 
+    public AgreementManagementAuthorization AgreementAuthorization() => new(Loader);
+
     public VehicleDocumentHandler Documents() => new(Loader, Store, Store, Store);
 
     public InspectionHandler Inspections() => new(Loader, Store, Store, Store);

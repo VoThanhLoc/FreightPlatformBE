@@ -242,6 +242,9 @@ Login, refresh-token, logout and logout-all also have a browser mode (HttpOnly r
 | POST | `/api/auth/change-password` | bearer, rate limited | 204 | 400 (`Auth.InvalidCurrentPassword`, policy), 401, 403 `Auth.AccountTemporarilyLocked`, 429 |
 | GET | `/api/auth/me` | bearer | 200 `UserDto` (with roles and permissions) | 401 |
 | GET | `/api/identity/users/{userId}` | bearer + `IDENTITY.USER.READ` | 200 `UserDto` | 401, 403, 404 |
+| GET | `/api/identity/user-lookup?email=\|phoneNumber=&vehicleId=\|organizationId=` | bearer + scoped context (see below), rate limited per user | 200 `{ id, fullName }` | 400 validation / `User.LookupIdentifierInvalid`, 401, 403, 404 (context, or `User.NotFound`), 422, 429 |
+
+**User lookup.** Finds one **active** account by an exact e-mail address or E.164 phone number. Clients use it to choose an agreement operator or an affiliation driver without typing ids. It uses no global permission. The caller names a `vehicleId` and needs `VEHICLES.AGREEMENT.MANAGE` there, evaluated by Vehicles, or names an `organizationId` and needs `DRIVERS.AFFILIATION.MANAGE` there, evaluated by Drivers. `PLATFORM_ADMIN` grants nothing here. The full contract is in [docs/api/lookups.md](../api/lookups.md).
 
 Every error is an RFC 7807 ProblemDetails with `errorCode`, `traceId` and `instance` (see [docs/api/error-handling.md](../api/error-handling.md)).
 
@@ -292,6 +295,7 @@ Configuration (`appsettings.json`, none of it secret):
 | `Identity:SessionLifetime` | `30.00:00:00` (must be ≥ refresh token lifetime) |
 | `Identity:PasswordHashing:WorkFactor` | 12 (10–20 accepted) |
 | `RateLimiting:Auth:PermitLimit` / `WindowSeconds` | 10 per 60 s per client IP |
+| `RateLimiting:Lookup:PermitLimit` / `WindowSeconds` | 30 per 60 s per authenticated user (user lookup and organization directory together; anonymous: per IP) |
 
 **Tests:**
 - Unit tests use in-memory fakes.
@@ -309,6 +313,14 @@ Configuration (`appsettings.json`, none of it secret):
   - Suspension is only revealed after a correct password.
   - Registration has to reveal duplicates, so it is rate limited.
   - Logout always returns 204.
+  - **User lookup** (`GET /api/identity/user-lookup`) keeps this stance:
+    - it matches only an exact identifier the caller already knows, with no name search and no listing;
+    - an unknown account and a suspended account get the same 404 `User.NotFound`, so suspension is never revealed;
+    - it returns only `id` and `fullName`;
+    - only callers managing a concrete vehicle or organization can use it, and each user may make 30 lookups per minute;
+    - the identifier format is checked only after authorization;
+    - identifiers are never logged.
+    - A lookup is not an authorization to use the account: agreement and affiliation creation check the user again.
 - **Tokens:**
   - Access tokens are short-lived (15 min, at most 1 h), HS256 with a ≥ 256-bit secret key, and checked for issuer and audience.
   - Every request also checks the session.

@@ -43,6 +43,8 @@ internal sealed class IdentityTestHarness
 
     public GetUserHandler GetUser() => new(Store);
 
+    public LookupUserHandler LookupUser() => new(Store);
+
     public UserPermissionService Permissions() => new(Store, Store, Clock);
 
     public async Task<User> RegisterUserAsync(string email = Email, string password = Password)

@@ -13,6 +13,7 @@ public static class AuthorizationExtensions
         services.AddAuthorization();
         services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+        services.AddScoped<LookupContextAuthorizer>();
         return services;
     }
 

@@ -37,6 +37,8 @@ internal sealed class OrganizationsTestHarness
 
     public ListMyOrganizationsHandler ListMyOrganizations() => new(Store, CurrentUser);
 
+    public SearchOrganizationDirectoryHandler SearchDirectory() => new(Store);
+
     public ListOrganizationRolesHandler ListRoles() => new(Guard, Store);
 
     public ListMembersHandler ListMembers() => new(Guard, Store, Directory);

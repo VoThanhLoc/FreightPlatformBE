@@ -22,12 +22,23 @@ public sealed record PageRequest
 
     public int Skip => (Page - 1) * PageSize;
 
-    public static Result<PageRequest> Create(int? page, int? pageSize)
+    public static Result<PageRequest> Create(int? page, int? pageSize) => Create(page, pageSize, MaxPageSize);
+
+    /// <summary>
+    /// A page for a listing with a lower cap than <see cref="MaxPageSize"/> (for example a directory search). Failures keep
+    /// the <c>Paging.Invalid</c> code, with the listing's own limit in the message.
+    /// </summary>
+    public static Result<PageRequest> Create(int? page, int? pageSize, int maxPageSize)
     {
+        if (maxPageSize is < DefaultPageSize or > MaxPageSize)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxPageSize), maxPageSize, $"The cap must be between {DefaultPageSize} and {MaxPageSize}.");
+        }
+
         var p = page ?? 1;
         var size = pageSize ?? DefaultPageSize;
-        return p is < 1 or > 100_000 || size is < 1 or > MaxPageSize
-            ? Result.Failure<PageRequest>(Invalid)
+        return p is < 1 or > 100_000 || size < 1 || size > maxPageSize
+            ? Result.Failure<PageRequest>(maxPageSize == MaxPageSize ? Invalid : Error.Validation(Invalid.Code, $"Page must be at least 1 and page size between 1 and {maxPageSize}."))
             : Result.Success(new PageRequest(p, size));
     }
 }

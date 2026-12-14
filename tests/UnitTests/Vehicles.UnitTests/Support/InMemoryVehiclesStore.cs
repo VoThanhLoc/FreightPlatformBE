@@ -84,7 +84,7 @@ internal sealed class InMemoryVehiclesStore :
 
     public Task<PagedResult<AgreementListItem>> ListAgreementsAsync(IReadOnlyCollection<PartyReference> ownerParties, IReadOnlyCollection<PartyReference> operatorParties, AgreementStatus? status, DateOnly today, PageRequest page, CancellationToken cancellationToken) =>
         Task.FromResult(Vehicles
-            .SelectMany(v => v.OperatingAgreements.Select(a => new AgreementListItem(a, v.VehicleCode, v.LicensePlate)))
+            .SelectMany(v => v.OperatingAgreements.Select(a => new AgreementListItem(a, v.VehicleCode, v.LicensePlate, v.ManagingParty, v.IsDecommissioned)))
             .Where(x => (ownerParties.Contains(x.Agreement.Owner) || operatorParties.Contains(x.Agreement.Operator)) && (status is null || x.Agreement.StatusOn(today) == status))
             .OrderByDescending(x => x.Agreement.CreatedAt)
             .ToList()
@@ -93,8 +93,8 @@ internal sealed class InMemoryVehiclesStore :
     public Task<PagedResult<PendingItem<VehicleOwnership>>> ListPendingOwnershipsAsync(PageRequest page, CancellationToken cancellationToken) =>
         Task.FromResult(Vehicles.SelectMany(v => v.Ownerships.Where(o => o.Status == OwnershipStatus.PendingVerification).Select(o => new PendingItem<VehicleOwnership>(o, v.VehicleCode, v.LicensePlate))).ToList().ToPaged(page));
 
-    public Task<PagedResult<PendingItem<VehicleOperatingAgreement>>> ListPendingAgreementsAsync(PageRequest page, CancellationToken cancellationToken) =>
-        Task.FromResult(Vehicles.SelectMany(v => v.OperatingAgreements.Where(a => a.Status == AgreementStatus.PendingVerification).Select(a => new PendingItem<VehicleOperatingAgreement>(a, v.VehicleCode, v.LicensePlate))).ToList().ToPaged(page));
+    public Task<PagedResult<AgreementListItem>> ListPendingAgreementsAsync(PageRequest page, CancellationToken cancellationToken) =>
+        Task.FromResult(Vehicles.SelectMany(v => v.OperatingAgreements.Where(a => a.Status == AgreementStatus.PendingVerification).Select(a => new AgreementListItem(a, v.VehicleCode, v.LicensePlate, v.ManagingParty, v.IsDecommissioned))).ToList().ToPaged(page));
 
     public Task<PagedResult<PendingItem<VehicleInspection>>> ListPendingInspectionsAsync(PageRequest page, CancellationToken cancellationToken) =>
         Task.FromResult(Vehicles.SelectMany(v => v.Inspections.Where(i => i.VerificationStatus == InspectionVerificationStatus.PendingVerification).Select(i => new PendingItem<VehicleInspection>(i, v.VehicleCode, v.LicensePlate))).ToList().ToPaged(page));

@@ -31,6 +31,7 @@ public static class DependencyInjection
 
         // Public contracts for other modules.
         services.AddScoped<IDriverEligibilityService, DriverEligibilityService>();
+        services.AddScoped<IDriverAffiliationAuthorization, AffiliationManagementAuthorization>();
         return services;
     }
 }

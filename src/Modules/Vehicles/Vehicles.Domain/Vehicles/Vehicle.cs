@@ -316,6 +316,9 @@ public sealed class Vehicle : AggregateRoot<Guid>
         EnsureNotDecommissioned();
         ExpireLapsedAgreements(now);
         var agreement = FindAgreement(agreementId);
+
+        // A draft granted by a previous owner never reaches the verification queue (verification would refuse it anyway).
+        EnsureOwnerUnchanged(agreement);
         EnsureNotEnded(agreement, now);
         EnsureNoConflict(agreement, now);
         agreement.Submit(now);
@@ -334,11 +337,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
             throw new DomainException("Agreement.NotPending", "Only an agreement pending verification can be verified or rejected.");
         }
 
-        if (VerifiedOwnership?.Owner != agreement.Owner)
-        {
-            throw new DomainException("Agreement.OwnerChanged", "The vehicle's verified owner is no longer the party that granted this agreement.");
-        }
-
+        EnsureOwnerUnchanged(agreement);
         EnsureNotEnded(agreement, now);
         EnsureNoConflict(agreement, now);
         agreement.Activate(verifiedByUserId, now);
@@ -445,6 +444,15 @@ public sealed class Vehicle : AggregateRoot<Guid>
         if (date > Text.UtcDate(now))
         {
             throw new DomainException("Ownership.StartInFuture", "Ownership cannot start in the future.");
+        }
+    }
+
+    /// <summary>The agreement's owner (copied from the verified ownership at creation) must still be the verified owner.</summary>
+    private void EnsureOwnerUnchanged(VehicleOperatingAgreement agreement)
+    {
+        if (VerifiedOwnership?.Owner != agreement.Owner)
+        {
+            throw new DomainException("Agreement.OwnerChanged", "The vehicle's verified owner is no longer the party that granted this agreement.");
         }
     }
 

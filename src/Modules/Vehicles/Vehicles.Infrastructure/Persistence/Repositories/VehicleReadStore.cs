@@ -5,6 +5,7 @@ using Vehicles.Domain.Agreements;
 using Vehicles.Domain.Common;
 using Vehicles.Domain.Inspections;
 using Vehicles.Domain.Ownerships;
+using Vehicles.Domain.Vehicles;
 
 namespace Vehicles.Infrastructure.Persistence.Repositories;
 
@@ -92,11 +93,8 @@ internal sealed class VehicleReadStore(VehiclesDbContext context) : IVehicleRead
             { } other => agreements.Where(a => a.Status == other),
         };
 
-        var query = from a in agreements
-                    join v in context.Vehicles on a.VehicleId equals v.Id
-                    orderby a.CreatedAt descending, a.Id
-                    select new { Agreement = a, v.VehicleCode, v.LicensePlate };
-        return MapAsync(query.ToPagedAsync(page, cancellationToken), x => new AgreementListItem(x.Agreement, x.VehicleCode, x.LicensePlate));
+        var query = WithVehicle(agreements).OrderByDescending(x => x.Agreement.CreatedAt).ThenBy(x => x.Agreement.Id);
+        return MapAsync(query.ToPagedAsync(page, cancellationToken), ToItem);
     }
 
     public Task<PagedResult<PendingItem<VehicleOwnership>>> ListPendingOwnershipsAsync(PageRequest page, CancellationToken cancellationToken)
@@ -109,14 +107,11 @@ internal sealed class VehicleReadStore(VehiclesDbContext context) : IVehicleRead
         return MapAsync(query.ToPagedAsync(page, cancellationToken), x => new PendingItem<VehicleOwnership>(x.Item, x.VehicleCode, x.LicensePlate));
     }
 
-    public Task<PagedResult<PendingItem<VehicleOperatingAgreement>>> ListPendingAgreementsAsync(PageRequest page, CancellationToken cancellationToken)
+    public Task<PagedResult<AgreementListItem>> ListPendingAgreementsAsync(PageRequest page, CancellationToken cancellationToken)
     {
-        var query = from a in context.VehicleOperatingAgreements.AsNoTracking()
-                    where a.Status == AgreementStatus.PendingVerification
-                    join v in context.Vehicles on a.VehicleId equals v.Id
-                    orderby a.SubmittedAt, a.Id
-                    select new { Item = a, v.VehicleCode, v.LicensePlate };
-        return MapAsync(query.ToPagedAsync(page, cancellationToken), x => new PendingItem<VehicleOperatingAgreement>(x.Item, x.VehicleCode, x.LicensePlate));
+        var pending = context.VehicleOperatingAgreements.AsNoTracking().Where(a => a.Status == AgreementStatus.PendingVerification);
+        var query = WithVehicle(pending).OrderBy(x => x.Agreement.SubmittedAt).ThenBy(x => x.Agreement.Id);
+        return MapAsync(query.ToPagedAsync(page, cancellationToken), ToItem);
     }
 
     public Task<PagedResult<PendingItem<VehicleInspection>>> ListPendingInspectionsAsync(PageRequest page, CancellationToken cancellationToken)
@@ -130,4 +125,67 @@ internal sealed class VehicleReadStore(VehiclesDbContext context) : IVehicleRead
     }
 
     private static async Task<PagedResult<TOut>> MapAsync<TIn, TOut>(Task<PagedResult<TIn>> paged, Func<TIn, TOut> map) => (await paged).Map(map);
+
+    /// <summary>
+    /// Joins each agreement to its vehicle and projects, in the same SQL query, the columns of the vehicle's managing party
+    /// (mirrors <c>Vehicle.ManagingParty</c>: the verified owner, else the earliest registration claim's party) and its status.
+    /// </summary>
+    private IQueryable<AgreementRow> WithVehicle(IQueryable<VehicleOperatingAgreement> agreements)
+    {
+        var ownerships = context.VehicleOwnerships;
+        return from a in agreements
+               join v in context.Vehicles on a.VehicleId equals v.Id
+               select new AgreementRow
+               {
+                   Agreement = a,
+                   VehicleCode = v.VehicleCode,
+                   LicensePlate = v.LicensePlate,
+                   VehicleStatus = v.Status,
+                   VerifiedOwner = ownerships
+                       .Where(o => o.VehicleId == v.Id && o.Status == OwnershipStatus.Verified)
+                       .Select(o => new OwnerColumns { Type = o.OwnerType, UserId = o.OwnerUserId, OrganizationId = o.OwnerOrganizationId })
+                       .FirstOrDefault(),
+                   RegisteringOwner = ownerships
+                       .Where(o => o.VehicleId == v.Id && o.ClaimType == OwnershipClaimType.Registration)
+                       .OrderBy(o => o.CreatedAt)
+                       .Select(o => new OwnerColumns { Type = o.OwnerType, UserId = o.OwnerUserId, OrganizationId = o.OwnerOrganizationId })
+                       .FirstOrDefault(),
+               };
+    }
+
+    private static AgreementListItem ToItem(AgreementRow row)
+    {
+        var owner = row.VerifiedOwner ?? row.RegisteringOwner
+            ?? throw new InvalidOperationException($"Vehicle {row.Agreement.VehicleId} has no registration claim.");
+        return new AgreementListItem(
+            row.Agreement,
+            row.VehicleCode,
+            row.LicensePlate,
+            PartyReference.FromColumns(owner.Type, owner.UserId, owner.OrganizationId),
+            row.VehicleStatus == VehicleStatus.Decommissioned);
+    }
+
+    private sealed class AgreementRow
+    {
+        public required VehicleOperatingAgreement Agreement { get; init; }
+
+        public required string VehicleCode { get; init; }
+
+        public required string LicensePlate { get; init; }
+
+        public required VehicleStatus VehicleStatus { get; init; }
+
+        public OwnerColumns? VerifiedOwner { get; init; }
+
+        public OwnerColumns? RegisteringOwner { get; init; }
+    }
+
+    private sealed class OwnerColumns
+    {
+        public required PartyType Type { get; init; }
+
+        public Guid? UserId { get; init; }
+
+        public Guid? OrganizationId { get; init; }
+    }
 }

@@ -62,6 +62,62 @@ Every response that returns a `VehicleDto` (the four rows above that say so) car
 | POST | `…/{agreementId}/terminate` | `{ reason? }`, either party |
 | GET | `/api/vehicle-operating-agreements` | Across vehicles: agreements the caller granted (`role=OWNER`) or holds (`role=OPERATOR`); filter `status` |
 
+**`canTerminate`.** Every `AgreementDto` carries `canTerminate`, computed for the **current caller**. It covers the
+endpoints above, the terminate response, and the platform review queue and verify/reject responses.
+- **True** exactly when `POST …/terminate` would be allowed:
+  - the caller holds `VEHICLES.AGREEMENT.MANAGE` in the vehicle's current managing party, or else in the agreement's
+    owner or operator party;
+  - that party is active;
+  - the vehicle is not decommissioned;
+  - the status as of today is `DRAFT`, `PENDING_VERIFICATION` or `ACTIVE`.
+- **Clients use it to show the Terminate action**, and must not derive termination from roles or
+  `VehicleDto.permissions`.
+- **Terminate still re-checks everything**, so a request sent anyway gets the usual 404, 403 or 422.
+
+Rules and examples (previous owner after a transfer, platform reviewers): [business/vehicles.md](../business/vehicles.md#agreementdtocanterminate).
+
+```json
+{ "id": "…", "vehicleId": "…", "ownerType": "ORGANIZATION", "operatorType": "ORGANIZATION", "status": "ACTIVE", "…": "…", "canTerminate": true }
+```
+
+**Choosing the operator.** Clients find the operator's id with the party lookups, passing the vehicle as context:
+- `GET /api/identity/user-lookup?vehicleId={vehicleId}&email=…` (or `&phoneNumber=…`) for a user;
+- `GET /api/organization-directory?vehicleId={vehicleId}&search=…` for an organization.
+
+Both are allowed exactly when agreement creation would be: 404 `Vehicle.NotFound`, 403 `Vehicle.Forbidden`, or
+422 `Vehicle.PartyNotActive` otherwise. Creation still checks the operator again: one that is unknown, suspended or
+closed by then gives 400 `Party.NotFound`. See [lookups.md](lookups.md).
+
+**Errors, in the order they are checked.**
+- **Submit:**
+  1. 404 `Vehicle.NotFound` (no relation to the vehicle, whatever the agreement id).
+  2. 403 `Vehicle.Forbidden` (no `VEHICLES.AGREEMENT.MANAGE` in the managing party).
+  3. 422 `Vehicle.PartyNotActive`.
+  4. 404 `Agreement.NotFound`.
+  5. 422 `Vehicle.Decommissioned`.
+  6. 422 `Agreement.OwnerChanged` (the agreement was granted by a previous owner: after a transfer only the new owner
+     can call submit, and it cannot submit a draft it did not grant; the draft stays `DRAFT`, `submittedAt` stays null).
+  7. 422 `Agreement.AlreadyEnded` (end date before today; an end date of today is accepted).
+  8. 422 `Agreement.Conflict` (an `ACTIVE` agreement with incompatible rights overlaps).
+  9. 422 `Agreement.NotDraft`.
+- **Terminate:**
+  1. 400 model validation (`reason` over 500 characters), before anything is loaded.
+  2. 404 `Vehicle.NotFound`, or `Agreement.NotFound` for a caller related to the vehicle.
+  3. 403 `Vehicle.Forbidden` (a party to the agreement or a relation to the vehicle, without the permission) or 404
+     (no relation).
+  4. 422 `Vehicle.PartyNotActive`.
+  5. 422 `Vehicle.Decommissioned`.
+  6. 422 `Agreement.NotTerminable` (`REJECTED`, `EXPIRED` or `TERMINATED` as of today).
+  7. 422 `Agreement.ReasonInvalid` (control characters).
+- **Vehicle agreement list:** 404 without any relation; 403 for a party to one of the vehicle's agreements (owner or
+  operator side, including a previous owner after a transfer) that lacks `VEHICLES.AGREEMENT.READ`.
+- **`GET /api/vehicle-operating-agreements`:**
+  - 400 `Agreement.RoleInvalid` (only `OWNER` or `OPERATOR`, any case);
+  - 400 `Agreement.StatusInvalid`;
+  - 400 `Paging.Invalid` (page ≥ 1, page size 1–100, default 20);
+  - newest first;
+  - `status` is the status as of today, so `ACTIVE` excludes, and `EXPIRED` includes, active agreements past their end date.
+
 ## Documents (metadata only): `api/vehicles/{vehicleId}/documents`
 
 | Method | Route | Purpose |
@@ -110,8 +166,8 @@ rejection needs a reason (`400 Verification.ReasonRequired`).
 
 | Status | `errorCode` examples |
 |---|---|
-| 400 | `Vehicle.LicensePlateInvalid`, `Vehicle.PayloadCapacityInvalid`, `Vehicle.DimensionsInvalid`, `Vehicle.VehicleTypeUnknown`, `Party.TypeInvalid`, `Paging.Invalid` |
+| 400 | `Vehicle.LicensePlateInvalid`, `Vehicle.PayloadCapacityInvalid`, `Vehicle.DimensionsInvalid`, `Vehicle.VehicleTypeUnknown`, `Party.TypeInvalid`, `Party.NotFound` (unknown or inactive party in a request), `Paging.Invalid` |
 | 403 | `Vehicle.Forbidden`, `Vehicle.OwnerOrganizationNotAllowed`, `Verification.SelfVerification` |
-| 404 | `Vehicle.NotFound`, `Ownership.NotFound`, `Agreement.NotFound`, `Inspection.NotFound`, `Document.NotFound`, `Party.NotFound` |
+| 404 | `Vehicle.NotFound`, `Ownership.NotFound`, `Agreement.NotFound`, `Inspection.NotFound`, `Document.NotFound` |
 | 409 | `Vehicle.LicensePlateInUse`, `Vehicle.ConcurrentModification` (retry after re-reading) |
 | 422 | Domain rules such as `Ownership.NotVerified`, `Agreement.Conflict`, `Agreement.OwnerChanged`, `Inspection.NumberAlreadyRecorded`, `Vehicle.Decommissioned`, `Vehicle.PartyNotActive` |

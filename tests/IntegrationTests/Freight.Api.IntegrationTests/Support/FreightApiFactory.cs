@@ -28,6 +28,9 @@ public class FreightApiFactory(string environment, string databaseConnectionStri
     /// <summary>Auth rate limit; high by default so functional tests are not throttled.</summary>
     protected virtual int RateLimitPermits => 10_000;
 
+    /// <summary>Lookup rate limit (per user); high by default so functional tests are not throttled.</summary>
+    protected virtual int LookupRateLimitPermits => 10_000;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
@@ -37,6 +40,7 @@ public class FreightApiFactory(string environment, string databaseConnectionStri
         builder.UseSetting("Jwt:SigningKey", SigningKey);
         builder.UseSetting("Identity:PasswordHashing:WorkFactor", "10");
         builder.UseSetting("RateLimiting:Auth:PermitLimit", RateLimitPermits.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        builder.UseSetting("RateLimiting:Lookup:PermitLimit", LookupRateLimitPermits.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.ConfigureLogging(logging => logging.AddProvider(Logs));
         builder.ConfigureServices(services =>
             services.AddControllers().AddApplicationPart(typeof(FreightApiFactory).Assembly));

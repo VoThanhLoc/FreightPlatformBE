@@ -1,3 +1,5 @@
+using Identity.Application.Common;
+using Identity.Application.Users;
 using Identity.Domain.Users;
 
 namespace Identity.Application.Abstractions;
@@ -10,6 +12,12 @@ public interface IUserRepository
     Task<User?> GetByNormalizedEmailAsync(string normalizedEmail, CancellationToken cancellationToken);
 
     Task<User?> GetByNormalizedPhoneNumberAsync(string normalizedPhoneNumber, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The id and full name of the <b>active</b> account with this e-mail address or phone number (read-only projection, no
+    /// tracking); null when none exists or it is suspended.
+    /// </summary>
+    Task<UserLookupDto?> FindActiveForLookupAsync(AccountIdentifier identifier, CancellationToken cancellationToken);
 
     Task<bool> IsEmailRegisteredAsync(string normalizedEmail, CancellationToken cancellationToken);
 

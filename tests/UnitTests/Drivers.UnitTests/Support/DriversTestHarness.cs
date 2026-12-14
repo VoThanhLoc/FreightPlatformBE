@@ -44,6 +44,8 @@ internal sealed class DriversTestHarness
 
     public AffiliationHandler Affiliations() => new(Callers, Loader, Store, Store, Store, Store, Organizations, Users, Store, Store, Clock);
 
+    public AffiliationManagementAuthorization AffiliationAuthorization() => new(Callers);
+
     public AssignmentHandler Assignments() => new(Callers, Store, Store, Store, Store, Vehicles, Evaluator, Store, Store, Clock);
 
     public CheckDriverEligibilityHandler Eligibility() => new(Loader, Vehicles, Evaluator);

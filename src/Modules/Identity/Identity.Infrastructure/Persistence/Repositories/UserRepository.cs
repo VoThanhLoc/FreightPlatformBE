@@ -1,4 +1,6 @@
 using Identity.Application.Abstractions;
+using Identity.Application.Common;
+using Identity.Application.Users;
 using Identity.Domain.Users;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,6 +18,19 @@ internal sealed class UserRepository(IdentityDbContext context) : IUserRepositor
 
     public Task<User?> GetByNormalizedPhoneNumberAsync(string normalizedPhoneNumber, CancellationToken cancellationToken) =>
         Aggregate.SingleOrDefaultAsync(u => u.NormalizedPhoneNumber == normalizedPhoneNumber, cancellationToken);
+
+    public Task<UserLookupDto?> FindActiveForLookupAsync(AccountIdentifier identifier, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(identifier);
+        var active = context.Users.AsNoTracking().Where(u => u.Status == UserStatus.Active);
+        var matching = identifier switch
+        {
+            { Email: { } email } => active.Where(u => u.NormalizedEmail == email.Normalized),
+            { PhoneNumber: { } phone } => active.Where(u => u.NormalizedPhoneNumber == phone.Normalized),
+            _ => throw new ArgumentException("The identifier has neither an e-mail address nor a phone number.", nameof(identifier)),
+        };
+        return matching.Select(u => new UserLookupDto(u.Id, u.Profile.FullName)).SingleOrDefaultAsync(cancellationToken);
+    }
 
     public Task<bool> IsEmailRegisteredAsync(string normalizedEmail, CancellationToken cancellationToken) =>
         context.Users.AnyAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken);

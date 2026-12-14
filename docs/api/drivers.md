@@ -57,6 +57,12 @@ driver, affiliation or assignment the caller is unrelated to is always **404**.
 | POST | `…/driver-affiliations/{affiliationId}/reactivate` | |
 | POST | `…/driver-affiliations/{affiliationId}/terminate` | `{ reason }`; also ends the organization's assignments of the driver. |
 
+**Choosing the driver.** Clients find `driverUserId` with the shared user lookup:
+`GET /api/identity/user-lookup?organizationId={organizationId}&email=…` (or `&phoneNumber=%2B84…`). It returns
+`{ id, fullName }` for one active account, and is allowed for callers holding `DRIVERS.AFFILIATION.MANAGE` in that
+organization. Drivers has no separate lookup endpoint. A found user is only a candidate: creation still requires an active
+DRIVER member with a driver profile (422 `Affiliation.RequiresDriverMember`). See [lookups.md](lookups.md).
+
 ## Assignments: `api/driver-assignments`
 
 | Method | Path | Notes |
