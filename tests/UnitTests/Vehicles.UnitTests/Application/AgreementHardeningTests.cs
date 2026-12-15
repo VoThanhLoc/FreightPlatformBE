@@ -151,8 +151,9 @@ public sealed class AgreementHardeningTests
         var expiring = Activate(vehicle, PartyReference.Organization(Guid.CreateVersion7()), AgreementType.Lease, Today, Today.AddDays(3));
         var later = Now.AddDays(5);
 
-        // On a later day the expired lease no longer blocks an exclusive agreement whose period overlaps it.
-        var replacement = vehicle.CreateOperatingAgreement(PartyReference.Organization(Guid.CreateVersion7()), AgreementType.Lease, Today, null, null, OwnerUser, later);
+        // On a later day the expired lease no longer blocks an exclusive agreement whose period overlaps it. (Created today:
+        // any change on the later day stores the lease as expired, and the aggregate's clock never runs backwards.)
+        var replacement = vehicle.CreateOperatingAgreement(PartyReference.Organization(Guid.CreateVersion7()), AgreementType.Lease, Today, null, null, OwnerUser, Now);
         Fails(() => vehicle.SubmitOperatingAgreement(replacement.Id, Now), "Agreement.Conflict");
         vehicle.SubmitOperatingAgreement(replacement.Id, later);
         vehicle.VerifyOperatingAgreement(replacement.Id, PlatformOperator, later);

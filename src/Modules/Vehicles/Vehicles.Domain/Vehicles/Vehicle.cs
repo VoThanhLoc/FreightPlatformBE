@@ -151,14 +151,16 @@ public sealed class Vehicle : AggregateRoot<Guid>
     {
         ArgumentNullException.ThrowIfNull(classification);
         ArgumentNullException.ThrowIfNull(specification);
-        EnsureNotDecommissioned();
+        BeginChange(now);
         Apply(classification, specification);
         UpdatedAt = now;
     }
 
     /// <summary>
     /// <c>Active ⇄ Inactive</c>; either to <c>Decommissioned</c> (terminal), which also cancels a pending ownership claim and
-    /// terminates draft, pending and active operating agreements. Verified ownership and inspections stay as history.
+    /// terminates draft, pending and active operating agreements. Active agreements already past their end date are
+    /// persisted as expired first (<see cref="BeginChange"/>), not terminated. Verified ownership and inspections stay as
+    /// history.
     /// </summary>
     public void ChangeStatus(VehicleStatus target, Guid actorUserId, DateTimeOffset now)
     {
@@ -167,7 +169,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
             throw new DomainException("Vehicle.StatusInvalid", "The vehicle status is not valid.");
         }
 
-        EnsureNotDecommissioned();
+        BeginChange(now);
         if (target == Status)
         {
             throw new DomainException("Vehicle.StatusUnchanged", "The vehicle already has this status.");
@@ -190,7 +192,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
     public VehicleOwnership ClaimOwnership(PartyReference owner, DateOnly startDate, Guid? supportingDocumentId, Guid requestedByUserId, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(owner);
-        EnsureNotDecommissioned();
+        BeginChange(now);
         if (VerifiedOwnership is not null)
         {
             throw new DomainException("Ownership.AlreadyVerified", "The vehicle already has a verified owner. Ownership can only change by a transfer.");
@@ -210,7 +212,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
     public VehicleOwnership RequestOwnershipTransfer(PartyReference newOwner, DateOnly transferDate, Guid? supportingDocumentId, Guid requestedByUserId, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(newOwner);
-        EnsureNotDecommissioned();
+        BeginChange(now);
         var current = VerifiedOwnership
             ?? throw new DomainException("Ownership.NotVerified", "Only a vehicle with a verified owner can be transferred.");
         EnsureNoPendingClaim();
@@ -230,7 +232,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
 
     public void WithdrawOwnershipClaim(Guid ownershipId, DateTimeOffset now)
     {
-        EnsureNotDecommissioned();
+        BeginChange(now);
         FindOwnership(ownershipId).Cancel(now);
         UpdatedAt = now;
     }
@@ -238,7 +240,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
     /// <summary>A platform operator verifies a pending claim. A verified transfer ends the previous ownership the day before.</summary>
     public VehicleOwnership VerifyOwnership(Guid ownershipId, Guid verifiedByUserId, DateTimeOffset now)
     {
-        EnsureNotDecommissioned();
+        BeginChange(now);
         var claim = FindOwnership(ownershipId);
         if (claim.Status != OwnershipStatus.PendingVerification)
         {
@@ -266,7 +268,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
 
     public VehicleOwnership RejectOwnership(Guid ownershipId, Guid verifiedByUserId, string reason, DateTimeOffset now)
     {
-        EnsureNotDecommissioned();
+        BeginChange(now);
         var claim = FindOwnership(ownershipId);
         claim.Reject(verifiedByUserId, reason, now);
         UpdatedAt = now;
@@ -280,7 +282,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
     public VehicleOperatingAgreement CreateOperatingAgreement(PartyReference operatorParty, AgreementType type, DateOnly startDate, DateOnly? endDate, Guid? agreementDocumentId, Guid createdByUserId, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(operatorParty);
-        EnsureNotDecommissioned();
+        BeginChange(now);
         if (!Enum.IsDefined(type))
         {
             throw new DomainException("Agreement.TypeInvalid", "The agreement type is not valid.");
@@ -313,8 +315,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
 
     public VehicleOperatingAgreement SubmitOperatingAgreement(Guid agreementId, DateTimeOffset now)
     {
-        EnsureNotDecommissioned();
-        ExpireLapsedAgreements(now);
+        BeginChange(now);
         var agreement = FindAgreement(agreementId);
 
         // A draft granted by a previous owner never reaches the verification queue (verification would refuse it anyway).
@@ -329,8 +330,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
     /// <summary>A platform operator activates a pending agreement, after re-checking ownership and conflicting rights.</summary>
     public VehicleOperatingAgreement VerifyOperatingAgreement(Guid agreementId, Guid verifiedByUserId, DateTimeOffset now)
     {
-        EnsureNotDecommissioned();
-        ExpireLapsedAgreements(now);
+        BeginChange(now);
         var agreement = FindAgreement(agreementId);
         if (agreement.Status != AgreementStatus.PendingVerification)
         {
@@ -347,7 +347,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
 
     public VehicleOperatingAgreement RejectOperatingAgreement(Guid agreementId, Guid verifiedByUserId, string reason, DateTimeOffset now)
     {
-        EnsureNotDecommissioned();
+        BeginChange(now);
         var agreement = FindAgreement(agreementId);
         agreement.Reject(verifiedByUserId, reason, now);
         UpdatedAt = now;
@@ -356,15 +356,18 @@ public sealed class Vehicle : AggregateRoot<Guid>
 
     public VehicleOperatingAgreement TerminateOperatingAgreement(Guid agreementId, Guid terminatedByUserId, string? reason, DateTimeOffset now)
     {
-        EnsureNotDecommissioned();
-        ExpireLapsedAgreements(now);
+        BeginChange(now);
         var agreement = FindAgreement(agreementId);
         agreement.Terminate(terminatedByUserId, reason, now);
         UpdatedAt = now;
         return agreement;
     }
 
-    /// <summary>Persists the expiry of active agreements past their end date; returns how many changed.</summary>
+    /// <summary>
+    /// Marks active agreements past their end date (UTC date of <paramref name="now"/>, end date inclusive) as
+    /// <see cref="AgreementStatus.Expired"/>; returns how many changed. Every change of the aggregate runs it first
+    /// (<see cref="BeginChange"/>), so a saved change never leaves a lapsed agreement stored as active. Idempotent.
+    /// </summary>
     public int ExpireLapsedAgreements(DateTimeOffset now)
     {
         var expired = _operatingAgreements.Count(a => a.ExpireIfLapsed(now));
@@ -394,7 +397,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
     public VehicleInspection RecordInspection(InspectionDetails details, Guid? documentId, Guid recordedByUserId, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(details);
-        EnsureNotDecommissioned();
+        BeginChange(now);
         if (_inspections.Any(i => i.VerificationStatus != InspectionVerificationStatus.Rejected && i.InspectionNumber == details.InspectionNumber))
         {
             throw new DomainException("Inspection.NumberAlreadyRecorded", "An inspection with this number is already recorded for the vehicle.");
@@ -408,7 +411,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
 
     public VehicleInspection SubmitInspection(Guid inspectionId, DateTimeOffset now)
     {
-        EnsureNotDecommissioned();
+        BeginChange(now);
         var inspection = FindInspection(inspectionId);
         inspection.Submit(now);
         UpdatedAt = now;
@@ -417,7 +420,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
 
     public VehicleInspection ApproveInspection(Guid inspectionId, Guid verifiedByUserId, DateTimeOffset now)
     {
-        EnsureNotDecommissioned();
+        BeginChange(now);
         var inspection = FindInspection(inspectionId);
         inspection.Approve(verifiedByUserId, now);
         UpdatedAt = now;
@@ -426,7 +429,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
 
     public VehicleInspection RejectInspection(Guid inspectionId, Guid verifiedByUserId, string reason, DateTimeOffset now)
     {
-        EnsureNotDecommissioned();
+        BeginChange(now);
         var inspection = FindInspection(inspectionId);
         inspection.Reject(verifiedByUserId, reason, now);
         UpdatedAt = now;
@@ -513,6 +516,18 @@ public sealed class Vehicle : AggregateRoot<Guid>
         TrailerGrossWeight = specification.TrailerGrossWeight;
         TransmissionType = specification.TransmissionType;
         SpecialVehicleType = specification.SpecialVehicleType;
+    }
+
+    /// <summary>
+    /// The start of every change of the aggregate: refuses a decommissioned vehicle, then persists the expiry of lapsed
+    /// agreements (<see cref="ExpireLapsedAgreements"/>). Reads keep reporting expiry as of today without it
+    /// (<see cref="VehicleOperatingAgreement.StatusOn"/>); this only brings the stored status in line on the next change.
+    /// If the change itself is then refused, nothing is saved, the expiry included.
+    /// </summary>
+    private void BeginChange(DateTimeOffset now)
+    {
+        EnsureNotDecommissioned();
+        ExpireLapsedAgreements(now);
     }
 
     private void EnsureNotDecommissioned()

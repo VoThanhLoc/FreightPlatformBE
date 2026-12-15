@@ -87,8 +87,22 @@ VERIFIED owner ──request transfer──► TRANSFER claim (PENDING_VERIFICAT
 ### Operating agreement lifecycle
 
 `DRAFT` → submit → `PENDING_VERIFICATION` → platform verify → `ACTIVE` (or `REJECTED`). An `ACTIVE` agreement becomes
-`EXPIRED` after its end date: reported as of today, and persisted when the aggregate is next changed. Either party
-can terminate a `DRAFT`, `PENDING_VERIFICATION` or `ACTIVE` agreement, which then becomes `TERMINATED`.
+`EXPIRED` after its end date. Either party can terminate a `DRAFT`, `PENDING_VERIFICATION` or `ACTIVE` agreement, which
+then becomes `TERMINATED`.
+
+**Expiry** uses the UTC calendar date and an inclusive end date: an agreement ending today is still `ACTIVE` today and
+`EXPIRED` from tomorrow. An agreement without an end date never expires. Only `ACTIVE` agreements expire; `DRAFT` and
+`PENDING_VERIFICATION` keep their status (submit and verify refuse them with `Agreement.AlreadyEnded`).
+
+- **Computed on read.** Every response and every status filter (including the SQL ones) reports an `ACTIVE` agreement
+  past its end date as `EXPIRED` immediately, whatever the stored status.
+- **Persisted on the next successful change of the vehicle.** Every change of the vehicle aggregate first stores
+  `EXPIRED` for all its lapsed `ACTIVE` agreements, in the same transaction. That covers vehicle updates and status
+  changes (including decommissioning, which therefore stores lapsed agreements as `EXPIRED` and terminates only those
+  still in effect), ownership claims, transfers, withdrawals and reviews, agreement creation, submission, review and
+  termination, and inspections. A change that is refused saves nothing, expiry included.
+- **No background job.** A vehicle that is never changed again keeps its lapsed agreements stored as `ACTIVE` (still
+  reported `EXPIRED`). Expiry writes no audit entry.
 
 | Type | Rights | Notes |
 |---|---|---|
@@ -359,7 +373,8 @@ The consumer will resolve the owner's contact details through Identity or Organi
   keeps the vehicle record, and with it the plate, until it is decommissioned. Operators should watch for disputed plates.
   A dispute process (platform decommission or reassignment) is future work.
 - **Lazy expiry.** Agreements past their end date are reported `EXPIRED` immediately but persisted as such only on the
-  next change.
+  next successful change of the vehicle (see the operating agreement lifecycle). Vehicles decommissioned before this
+  rule covered decommissioning may still store lapsed agreements as `ACTIVE`; reads report them correctly.
 - **Whole-history loading.** The aggregate loads its full history on every change. This is fine for realistic history
   sizes, but archiving may be needed at scale.
 - **Out of scope.** Driver licence eligibility, driver assignment and shipment matching.
