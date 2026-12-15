@@ -156,11 +156,18 @@ severity: BLOCKING|REVIEW, message }], evaluatedAt }`.
 |---|---|---|
 | GET | `…/ownerships` · `…/operating-agreements` · `…/inspections` | Queues of pending records, oldest first, with vehicle code and plate |
 | POST | `…/vehicles/{vehicleId}/ownerships/{ownershipId}/verify` · `…/reject` | Verify (ends the previous ownership on a transfer) or reject `{ reason }` |
+| GET | `…/vehicles/{vehicleId}/operating-agreements/{agreementId}` | One agreement for review, in the queue entry's shape `{ vehicleId, vehicleCode, licensePlate, item, canReview }`, in any status (also to confirm a verify or reject outcome). No relation to the vehicle or agreement needed. `404 Vehicle.NotFound` / `404 Agreement.NotFound` (also when the agreement belongs to another vehicle) |
 | POST | `…/vehicles/{vehicleId}/operating-agreements/{agreementId}/verify` · `…/reject` | Activate or reject |
 | POST | `…/vehicles/{vehicleId}/inspections/{inspectionId}/approve` · `…/reject` | Approve (schedules the expiry reminder) or reject |
 
 A user without the role gets 403. A reviewer who is party to the record gets `403 Verification.SelfVerification`, and a
 rejection needs a reason (`400 Verification.ReasonRequired`).
+
+Agreement queue entries and the agreement review detail carry `canReview`, computed for the signed-in reviewer with the
+same rule verify and reject enforce: false when the reviewer created the agreement or is (or is an active member of an
+organization that is) its owner or operator party. It does not look at the status: offer verify and reject only when
+`item.status` is `PENDING_VERIFICATION` and `canReview` is true. It is informational; verify and reject still check
+everything and answer `403 Verification.SelfVerification` or `422` domain errors as before.
 
 ## Typical errors
 

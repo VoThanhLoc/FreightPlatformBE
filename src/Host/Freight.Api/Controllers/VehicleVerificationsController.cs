@@ -27,7 +27,7 @@ public sealed class VehicleVerificationsController : ControllerBase
         (await handler.ListPendingOwnershipsAsync(page, pageSize, cancellationToken)).ToActionResult(this, Ok);
 
     [HttpGet("operating-agreements")]
-    [ProducesResponseType<PagedResult<PendingVerificationDto<AgreementDto>>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<PagedResult<AgreementReviewDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> PendingAgreements([FromQuery] int? page, [FromQuery] int? pageSize, [FromServices] VerificationHandler handler, CancellationToken cancellationToken) =>
         (await handler.ListPendingAgreementsAsync(page, pageSize, cancellationToken)).ToActionResult(this, Ok);
 
@@ -45,6 +45,12 @@ public sealed class VehicleVerificationsController : ControllerBase
     [ProducesResponseType<OwnershipDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> RejectOwnership(Guid vehicleId, Guid ownershipId, ReasonRequest request, [FromServices] VerificationHandler handler, CancellationToken cancellationToken) =>
         (await handler.RejectOwnershipAsync(vehicleId, ownershipId, request.Reason, cancellationToken)).ToActionResult(this, Ok);
+
+    /// <summary>One agreement for review, in any status (no vehicle or agreement relation needed).</summary>
+    [HttpGet("vehicles/{vehicleId:guid}/operating-agreements/{agreementId:guid}")]
+    [ProducesResponseType<AgreementReviewDto>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAgreement(Guid vehicleId, Guid agreementId, [FromServices] VerificationHandler handler, CancellationToken cancellationToken) =>
+        (await handler.GetAgreementForReviewAsync(vehicleId, agreementId, cancellationToken)).ToActionResult(this, Ok);
 
     [HttpPost("vehicles/{vehicleId:guid}/operating-agreements/{agreementId:guid}/verify")]
     [ProducesResponseType<AgreementDto>(StatusCodes.Status200OK)]

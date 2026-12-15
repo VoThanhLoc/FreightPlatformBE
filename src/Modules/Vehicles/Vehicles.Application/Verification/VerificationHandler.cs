@@ -60,24 +60,50 @@ public sealed partial class VerificationHandler(
     /// <summary>
     /// The queue of agreements to review. <c>CanTerminate</c> is evaluated for the reviewer with the ordinary party-based
     /// rule: <c>PLATFORM_ADMIN</c> confers no right to terminate, so it is true only where the reviewer is also an
-    /// authorized party (and such a reviewer could not verify that agreement anyway).
+    /// authorized party (and such a reviewer could not verify that agreement anyway). <c>CanReview</c> is evaluated for
+    /// the reviewer with <see cref="AgreementReview.CanReview"/>, the rule verify and reject enforce.
     /// </summary>
-    public async Task<Result<PagedResult<PendingVerificationDto<AgreementDto>>>> ListPendingAgreementsAsync(int? page, int? pageSize, CancellationToken cancellationToken)
+    public async Task<Result<PagedResult<AgreementReviewDto>>> ListPendingAgreementsAsync(int? page, int? pageSize, CancellationToken cancellationToken)
     {
         var paging = PageRequest.Create(page, pageSize);
         if (paging.IsFailure)
         {
-            return Result.Failure<PagedResult<PendingVerificationDto<AgreementDto>>>(paging.Error);
+            return Result.Failure<PagedResult<AgreementReviewDto>>(paging.Error);
         }
 
         var today = Text.UtcDate(clock.UtcNow);
         var reviewer = await callers.ResolveAsync(cancellationToken);
         return Result.Success((await readStore.ListPendingAgreementsAsync(paging.Value, cancellationToken))
-            .Map(p => new PendingVerificationDto<AgreementDto>(
+            .Map(p => new AgreementReviewDto(
                 p.Agreement.VehicleId,
                 p.VehicleCode,
                 p.LicensePlate,
-                AgreementDto.From(p.Agreement, today, AgreementTermination.CanTerminate(p.Agreement, p.ManagingParty, p.VehicleDecommissioned, reviewer, today)))));
+                AgreementDto.From(p.Agreement, today, AgreementTermination.CanTerminate(p.Agreement, p.ManagingParty, p.VehicleDecommissioned, reviewer, today)),
+                AgreementReview.CanReview(p.Agreement, reviewer))));
+    }
+
+    /// <summary>
+    /// One operating agreement for review, in the same shape as a queue entry, whatever its status now (so a client can
+    /// also confirm the outcome of a verify or reject). Needs no relation to the vehicle or the agreement: the host
+    /// restricts it to <c>PLATFORM_ADMIN</c>. Errors match verify and reject: 404 <c>Vehicle.NotFound</c> for an unknown
+    /// vehicle, 404 <c>Agreement.NotFound</c> for an agreement that does not belong to that vehicle. Read only.
+    /// <c>CanReview</c> is computed for the current reviewer exactly as in the queue.
+    /// </summary>
+    public async Task<Result<AgreementReviewDto>> GetAgreementForReviewAsync(Guid vehicleId, Guid agreementId, CancellationToken cancellationToken)
+    {
+        var (vehicle, reviewer) = await LoadAsync(vehicleId, cancellationToken);
+        if (vehicle?.FindAgreementOrNull(agreementId) is not { } agreement)
+        {
+            return Result.Failure<AgreementReviewDto>(vehicle is null ? VehicleErrors.NotFound : VehicleErrors.AgreementNotFound);
+        }
+
+        var today = Text.UtcDate(clock.UtcNow);
+        return Result.Success(new AgreementReviewDto(
+            vehicle.Id,
+            vehicle.VehicleCode,
+            vehicle.LicensePlate,
+            AgreementDto.From(agreement, today, AgreementTermination.CanTerminate(agreement, vehicle.ManagingParty, vehicle.IsDecommissioned, reviewer, today)),
+            AgreementReview.CanReview(agreement, reviewer)));
     }
 
     public async Task<Result<PagedResult<PendingVerificationDto<InspectionDto>>>> ListPendingInspectionsAsync(int? page, int? pageSize, CancellationToken cancellationToken)
@@ -126,7 +152,7 @@ public sealed partial class VerificationHandler(
             return Result.Failure<AgreementDto>(vehicle is null ? VehicleErrors.NotFound : VehicleErrors.AgreementNotFound);
         }
 
-        if (reviewer.UserId == agreement.CreatedByUserId || reviewer.IsOrBelongsTo(agreement.Owner) || reviewer.IsOrBelongsTo(agreement.Operator))
+        if (!AgreementReview.CanReview(agreement, reviewer))
         {
             return Result.Failure<AgreementDto>(VehicleErrors.SelfVerification);
         }

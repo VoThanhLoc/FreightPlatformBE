@@ -152,7 +152,7 @@ public sealed class VehiclesModuleTests
             }
         }
 
-        Assert.Equal(34, endpoints.Count);
+        Assert.Equal(35, endpoints.Count);
         Assert.Equal(endpoints.Count, endpoints.Distinct().Count());
         Assert.All(unscoped, u => Assert.Contains(u, endpoints));
         Assert.DoesNotContain(endpoints, e => e.Contains("upload", StringComparison.OrdinalIgnoreCase));
