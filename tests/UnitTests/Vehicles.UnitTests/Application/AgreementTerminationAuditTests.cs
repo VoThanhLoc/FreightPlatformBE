@@ -145,7 +145,7 @@ public sealed class AgreementTerminationAuditTests
     [Fact]
     public async Task A_failed_commit_of_a_decommission_is_reported_and_staged_everything_in_that_one_commit()
     {
-        var (harness, _, vehicle) = await OwnedVehicleAsync();
+        var (harness, owner, vehicle) = await OwnedVehicleAsync();
         var first = await ActiveAsync(harness, vehicle);
         var second = await CreateAsync(harness, vehicle);
         var before = harness.Store.AuditEntries.Count;
@@ -158,9 +158,21 @@ public sealed class AgreementTerminationAuditTests
         // commit on SQL Server is covered by AgreementTerminationAuditApiTests.
         Assert.Equal("Vehicle.ConcurrentModification", result.Error!.Code);
         Assert.Equal(saves + 1, harness.Store.SaveCount);
-        Assert.Equal(
-            [(VehicleAuditAction.VehicleStatusChanged, (Guid?)vehicle.Id), (VehicleAuditAction.AgreementTerminated, first), (VehicleAuditAction.AgreementTerminated, second)],
-            harness.Store.AuditEntries.Skip(before).Select(e => (e.Action, e.TargetResourceId)).OrderBy(e => e.Action).ThenBy(e => e.TargetResourceId));
+        var staged = harness.Store.AuditEntries.Skip(before).ToList();
+        Assert.Equal(3, staged.Count);
+        var statusChanged = Assert.Single(staged, e => e.Action == VehicleAuditAction.VehicleStatusChanged);
+        Assert.Equal((vehicle.Id, owner, (Guid?)vehicle.Id, "DECOMMISSIONED", harness.Clock.UtcNow), (statusChanged.VehicleId, statusChanged.ActorUserId, statusChanged.TargetResourceId, statusChanged.Details, statusChanged.OccurredAt));
+
+        // One termination entry per agreement, found by its id: the entries share a timestamp and agreement ids are
+        // version 7 GUIDs created within the same millisecond, so neither gives them a meaningful order.
+        Assert.Equal(2, staged.Count(e => e.Action == VehicleAuditAction.AgreementTerminated));
+        foreach (var agreementId in new[] { first, second })
+        {
+            var entry = Assert.Single(staged, e => e.Action == VehicleAuditAction.AgreementTerminated && e.TargetResourceId == agreementId);
+            Assert.Equal((vehicle.Id, owner, harness.Clock.UtcNow, "Vehicle decommissioned."), (entry.VehicleId, entry.ActorUserId, entry.OccurredAt, entry.Details));
+            var agreement = vehicle.FindAgreementOrNull(agreementId)!;
+            Assert.Equal((AgreementStatus.Terminated, entry.OccurredAt, owner, entry.Details), (agreement.Status, agreement.TerminatedAt!.Value, agreement.TerminatedByUserId!.Value, agreement.TerminationReason));
+        }
     }
 
     [Fact]
