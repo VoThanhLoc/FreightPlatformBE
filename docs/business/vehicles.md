@@ -301,7 +301,9 @@ Platform verification:
   inspection documents. They get 404.
 
 Every change and review writes a `VehicleAuditEntry` with the actor, the action, the target id and a short detail.
-The detail never contains file contents.
+The detail never contains file contents. An `AGREEMENT_TERMINATED` entry's detail is the termination reason as stored
+(none when no reason was given). Decommissioning writes, besides `VEHICLE_STATUS_CHANGED`, one `AGREEMENT_TERMINATED`
+entry per agreement it terminated, with the detail `Vehicle decommissioned.`; agreements already expired get none.
 
 ## 5. Eligibility
 

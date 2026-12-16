@@ -114,8 +114,9 @@ public sealed class AgreementHandler(
             return Result.Failure<AgreementDto>(VehicleErrors.PartyNotActive);
         }
 
-        vehicle.TerminateOperatingAgreement(agreementId, caller.UserId, reason, now);
-        auditLog.Add(VehicleAuditEntry.Record(vehicle.Id, caller.UserId, VehicleAuditAction.AgreementTerminated, now, agreementId));
+        // The audit details carry the reason as stored (normalized; null when none was given).
+        var terminated = vehicle.TerminateOperatingAgreement(agreementId, caller.UserId, reason, now);
+        auditLog.Add(VehicleAuditEntry.Record(vehicle.Id, caller.UserId, VehicleAuditAction.AgreementTerminated, now, terminated.Id, terminated.TerminationReason));
         return await SaveAsync(agreement!, loaded.Value, cancellationToken);
     }
 

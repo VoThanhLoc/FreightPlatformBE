@@ -162,7 +162,8 @@ public sealed class Vehicle : AggregateRoot<Guid>
     /// persisted as expired first (<see cref="BeginChange"/>), not terminated. Verified ownership and inspections stay as
     /// history.
     /// </summary>
-    public void ChangeStatus(VehicleStatus target, Guid actorUserId, DateTimeOffset now)
+    /// <returns>The agreements this change terminated (empty unless decommissioning), so the caller can audit each one.</returns>
+    public IReadOnlyList<VehicleOperatingAgreement> ChangeStatus(VehicleStatus target, Guid actorUserId, DateTimeOffset now)
     {
         if (!Enum.IsDefined(target))
         {
@@ -175,17 +176,20 @@ public sealed class Vehicle : AggregateRoot<Guid>
             throw new DomainException("Vehicle.StatusUnchanged", "The vehicle already has this status.");
         }
 
+        var terminated = new List<VehicleOperatingAgreement>();
         if (target == VehicleStatus.Decommissioned)
         {
             PendingOwnershipClaim?.Cancel(now);
             foreach (var agreement in _operatingAgreements.Where(a => a.StatusOn(Text.UtcDate(now)) is AgreementStatus.Draft or AgreementStatus.PendingVerification or AgreementStatus.Active).ToList())
             {
                 agreement.Terminate(actorUserId, "Vehicle decommissioned.", now);
+                terminated.Add(agreement);
             }
         }
 
         Status = target;
         UpdatedAt = now;
+        return terminated;
     }
 
     /// <summary>A new registration claim by the managing party, when the vehicle has no verified owner and no pending claim (for example after a rejection).</summary>

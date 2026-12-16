@@ -43,6 +43,8 @@ public sealed class VehicleCommandsHandler(
     /// <summary>
     /// <c>ACTIVE ⇄ INACTIVE</c> needs VEHICLES.VEHICLE.MANAGE; <c>DECOMMISSIONED</c> (terminal; cancels a pending claim,
     /// terminates agreements and suppresses inspection reminders) needs VEHICLES.OWNERSHIP.MANAGE (OWNER, ADMIN).
+    /// Besides the status change, each agreement the change terminated gets its own termination audit entry (agreements
+    /// already expired are not terminated, so get none); all of it is saved in one transaction.
     /// </summary>
     public async Task<Result<VehicleDto>> ChangeStatusAsync(Guid vehicleId, string? status, CancellationToken cancellationToken)
     {
@@ -59,13 +61,18 @@ public sealed class VehicleCommandsHandler(
         }
 
         var (vehicle, caller, _, now) = loaded.Value;
-        vehicle.ChangeStatus(target, caller.UserId, now);
+        var terminated = vehicle.ChangeStatus(target, caller.UserId, now);
         if (target == VehicleStatus.Decommissioned)
         {
             await InspectionReminderScheduler.SuppressAllAsync(reminders, vehicle.Id, ReminderSuppressionReason.VehicleDecommissioned, now, cancellationToken);
         }
 
         auditLog.Add(VehicleAuditEntry.Record(vehicle.Id, caller.UserId, VehicleAuditAction.VehicleStatusChanged, now, vehicle.Id, EnumCode.ToCode(target)));
+        foreach (var agreement in terminated)
+        {
+            auditLog.Add(VehicleAuditEntry.Record(vehicle.Id, caller.UserId, VehicleAuditAction.AgreementTerminated, now, agreement.Id, agreement.TerminationReason));
+        }
+
         return await SaveAsync(loaded.Value, cancellationToken);
     }
 
