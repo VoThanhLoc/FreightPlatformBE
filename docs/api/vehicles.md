@@ -81,6 +81,26 @@ Rules and examples (previous owner after a transfer, platform reviewers): [busin
 { "id": "…", "vehicleId": "…", "ownerType": "ORGANIZATION", "operatorType": "ORGANIZATION", "status": "ACTIVE", "…": "…", "canTerminate": true }
 ```
 
+**Actors.** Every `AgreementDto` carries the ids of the users who acted on the agreement, read from the agreement
+itself:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `createdByUserId` | GUID | The user who created the draft. Never null. |
+| `verifiedByUserId` | GUID or null | The platform reviewer who decided the agreement: set when it was verified (`ACTIVE`, later `EXPIRED` or `TERMINATED`) **and** when it was rejected (`REJECTED`). Null until reviewed. |
+| `terminatedByUserId` | GUID or null | The user who terminated it, including the user who decommissioned the vehicle (then `terminationReason` is `Vehicle decommissioned.`). Null otherwise, and always null for an `EXPIRED` agreement: expiry has no actor. |
+
+- **Ids only.** No names, emails or phone numbers are returned.
+- **Who submitted** is not on the agreement: read the `AGREEMENT_SUBMITTED` entry of
+  [Agreement history](#agreement-history), which also has the actor of every other lifecycle event.
+- **Same everywhere.** The fields appear wherever an agreement does: these endpoints, the create, submit and terminate
+  responses, and the platform review queue, review detail and verify/reject responses.
+
+```json
+{ "id": "…", "status": "TERMINATED", "createdByUserId": "0193f7a2-…", "verifiedByUserId": "0193f7a5-…",
+  "terminatedByUserId": "0193f7b9-…", "terminationReason": "Vehicle decommissioned.", "…": "…" }
+```
+
 **Choosing the operator.** Clients find the operator's id with the party lookups, passing the vehicle as context:
 - `GET /api/identity/user-lookup?vehicleId={vehicleId}&email=…` (or `&phoneNumber=…`) for a user;
 - `GET /api/organization-directory?vehicleId={vehicleId}&search=…` for an organization.

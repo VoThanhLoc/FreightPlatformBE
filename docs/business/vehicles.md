@@ -128,7 +128,12 @@ Rules:
   - The vehicle row version serializes concurrent verifications, so two conflicting pending agreements verified at the
     same moment cannot both become active (integration test).
 - **Verification fields.** `VerifiedAt` and `VerifiedByUserId` are set only by the platform verification use case, from the
-  clock and the access token. No request DTO carries them.
+  clock and the access token. No request DTO carries them. Both verify and reject set them, so on a rejected agreement
+  they record the rejecting reviewer.
+- **Actors.** The agreement records who created it (`CreatedByUserId`), who reviewed it (`VerifiedByUserId`) and who
+  terminated it (`TerminatedByUserId`; for a termination by decommissioning, the user who changed the vehicle's status).
+  These columns are the source for the actor ids in `AgreementDto`; expiry has no actor. Who submitted it is recorded only
+  in the audit log, which the agreement history API exposes. Actors are user ids; names are never stored by Vehicles.
 
 ### Inspections
 

@@ -7,6 +7,9 @@ namespace Vehicles.Application.Agreements;
 public sealed record CreateAgreementCommand(Guid VehicleId, string? AgreementType, string? OperatorType, Guid? OperatorUserId, Guid? OperatorOrganizationId, DateOnly StartDate, DateOnly? EndDate, Guid? AgreementDocumentId);
 
 /// <param name="Status">The status as of today (an active agreement past its end date is <c>EXPIRED</c>).</param>
+/// <param name="VerifiedByUserId">The platform reviewer who decided it: set when verified (<c>ACTIVE</c>) and when rejected.</param>
+/// <param name="TerminatedByUserId">The user who terminated it, also by decommissioning the vehicle; null otherwise (never set by expiry).</param>
+/// <param name="CreatedByUserId">The user who created the draft.</param>
 /// <param name="LicensePlate">Set in cross-vehicle listings.</param>
 public sealed record AgreementDto(
     Guid Id,
@@ -28,7 +31,9 @@ public sealed record AgreementDto(
     Guid? VerifiedByUserId,
     string? RejectionReason,
     DateTimeOffset? TerminatedAt,
+    Guid? TerminatedByUserId,
     string? TerminationReason,
+    Guid CreatedByUserId,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     string? VehicleCode = null,
@@ -50,7 +55,8 @@ public sealed record AgreementDto(
             EnumCode.ToCode(agreement.OperatorType), agreement.OperatorUserId, agreement.OperatorOrganizationId, EnumCode.ToCode(agreement.AgreementType),
             AgreementRights.IsExclusive(agreement.AgreementType), agreement.StartDate, agreement.EndDate, EnumCode.ToCode(agreement.StatusOn(today)),
             agreement.AgreementDocumentId, agreement.SubmittedAt, agreement.VerifiedAt, agreement.VerifiedByUserId, agreement.RejectionReason,
-            agreement.TerminatedAt, agreement.TerminationReason, agreement.CreatedAt, agreement.UpdatedAt, vehicleCode, licensePlate)
+            agreement.TerminatedAt, agreement.TerminatedByUserId, agreement.TerminationReason, agreement.CreatedByUserId, agreement.CreatedAt,
+            agreement.UpdatedAt, vehicleCode, licensePlate)
         {
             CanTerminate = canTerminate,
         };
