@@ -43,7 +43,27 @@ succeeds, or a deliberate, documented conflict response.
   - The browser concurrent-refresh test has the same exposure. It deliberately asserts exactly one 200 and 409 for
     every loser, with no 500 tolerance, so a deadlock fails it visibly instead of being hidden.
   - The rotation invariants held in every failed run.
-- **Organizations** uses the same configuration and is exposed in the same way.
+- **Organizations (confirmed 2026-12-16, BE-08 M3 pre-commit review).** A separate case from Identity, with its own
+  tables and code path. It is a production concurrency defect, not a flaky test.
+  - Affected test: `OrganizationsSecurityTests.Concurrent_removal_and_role_change_of_one_member_never_both_commit` (a
+    member removal racing a role assignment on the same member).
+  - Production path: `OrganizationRepository.GetAggregateAsync` loads the organization with `AsSplitQuery()`. Its
+    member-roles split query is a plain `READ COMMITTED` read with no explicit transaction.
+  - Lock cycle, one `system_health` deadlock between `organizations.Organizations` and
+    `organizations.OrganizationMembers` per failure:
+    - **Reader:** the member-roles split query holds a shared lock on the `Organizations` row and waits for a shared
+      lock on an `OrganizationMembers` row.
+    - **Writer:** the member-removal `SaveChanges` transaction holds an exclusive lock on the `OrganizationMembers` row
+      and waits for an exclusive lock on the `Organizations` row (the row-version bump).
+    - SQL Server picks the reader as the victim. The 1205 is unhandled, so the request ends in a generic **500**.
+  - Deadlock reports at 03:14:53, 03:41:24 and 03:41:56 UTC (2026-12-16), each matching an observed failure.
+  - Two captured failures show the 500 (a response with no `errorCode`, refused by the test's assertion) and the
+    `SqlException` 1205 raised while reading results for `OrganizationsDbContext`.
+  - Reproduction: 0 failures in 40 isolated runs of the test; 2 failures in 8 full integration runs. It appeared only
+    under full-suite load; these counts are too small to state a rate.
+  - The test is correct. Every valid interleaving gives two 200s, or one 200 plus a 409
+    `Organization.ConcurrentModification` or a 404 `OrganizationMember.NotFound`, and the test accepts exactly those.
+    The 500 is caused by the deadlock.
 
 ### Where it currently shows
 
