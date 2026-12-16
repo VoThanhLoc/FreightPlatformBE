@@ -1,5 +1,6 @@
 using Vehicles.Application.Common;
 using Vehicles.Domain.Agreements;
+using Vehicles.Domain.Audit;
 using Vehicles.Domain.Common;
 using Vehicles.Domain.Inspections;
 using Vehicles.Domain.Ownerships;
@@ -7,7 +8,7 @@ using Vehicles.Domain.Vehicles;
 
 namespace Vehicles.Application.Abstractions;
 
-/// <summary>Read-only queries (no tracking) for listings across vehicles.</summary>
+/// <summary>Read-only queries (no tracking) for listings across vehicles and audit history.</summary>
 public interface IVehicleReadStore
 {
     /// <summary>
@@ -25,6 +26,13 @@ public interface IVehicleReadStore
     Task<PagedResult<AgreementListItem>> ListPendingAgreementsAsync(PageRequest page, CancellationToken cancellationToken);
 
     Task<PagedResult<PendingItem<VehicleInspection>>> ListPendingInspectionsAsync(PageRequest page, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The audit entries of one agreement of one vehicle: its lifecycle actions (<c>AgreementHistory.Actions</c>) targeting
+    /// <paramref name="agreementId"/>, oldest first (<c>OccurredAt</c>, then <c>Id</c>), filtered and paged in the database.
+    /// The caller has already decided that the agreement belongs to the vehicle and may be read.
+    /// </summary>
+    Task<PagedResult<VehicleAuditEntry>> ListAgreementHistoryAsync(Guid vehicleId, Guid agreementId, PageRequest page, CancellationToken cancellationToken);
 }
 
 /// <param name="LicensePlate">Normalized plate prefix to search for, or null.</param>

@@ -40,6 +40,15 @@ public sealed class VehicleOperatingAgreementsController : ControllerBase
         return result.ToActionResult(this, Ok);
     }
 
+    /// <summary>The recorded history of one agreement, oldest first, for the callers who may read the agreement.</summary>
+    [HttpGet("{agreementId:guid}/history")]
+    [ProducesResponseType<PagedResult<AgreementHistoryEntryDto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> History(Guid vehicleId, Guid agreementId, [FromQuery] int? page, [FromQuery] int? pageSize, [FromServices] AgreementHandler handler, CancellationToken cancellationToken)
+    {
+        var result = await handler.GetHistoryAsync(vehicleId, agreementId, page, pageSize, cancellationToken);
+        return result.ToActionResult(this, Ok);
+    }
+
     /// <summary>Submits a draft for platform verification.</summary>
     [HttpPost("{agreementId:guid}/submit")]
     [ProducesResponseType<AgreementDto>(StatusCodes.Status200OK)]

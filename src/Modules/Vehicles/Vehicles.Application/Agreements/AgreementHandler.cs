@@ -123,20 +123,33 @@ public sealed class AgreementHandler(
     /// <summary>One agreement, for the managing party or a party of the agreement (VEHICLES.AGREEMENT.READ).</summary>
     public async Task<Result<AgreementDto>> GetAsync(Guid vehicleId, Guid agreementId, CancellationToken cancellationToken)
     {
-        var loaded = await loader.LoadAsync(vehicleId, cancellationToken);
-        if (loaded.IsFailure)
+        var readable = await LoadReadableAsync(vehicleId, agreementId, cancellationToken);
+        return readable.IsFailure
+            ? Result.Failure<AgreementDto>(readable.Error)
+            : Result.Success(ToDto(readable.Value.Agreement, readable.Value.Context));
+    }
+
+    /// <summary>
+    /// The recorded history of one agreement, oldest first, for exactly the callers who may read the agreement
+    /// (<see cref="GetAsync"/>, with the same 404 and 403 rules). Only audit events of that agreement; facts such as the
+    /// rejection reason or expiry are read from the agreement itself.
+    /// </summary>
+    public async Task<Result<PagedResult<AgreementHistoryEntryDto>>> GetHistoryAsync(Guid vehicleId, Guid agreementId, int? page, int? pageSize, CancellationToken cancellationToken)
+    {
+        var paging = PageRequest.Create(page, pageSize);
+        if (paging.IsFailure)
         {
-            return Result.Failure<AgreementDto>(loaded.Error);
+            return Result.Failure<PagedResult<AgreementHistoryEntryDto>>(paging.Error);
         }
 
-        var (vehicle, caller, access, _) = loaded.Value;
-        var agreement = vehicle.FindAgreementOrNull(agreementId);
-        if (agreement is null || !(access.ManagerCan(VehiclePermissions.AgreementRead) || VehicleAccess.AgreementPartyGrant(agreement, caller, VehiclePermissions.AgreementRead) is not null))
+        var readable = await LoadReadableAsync(vehicleId, agreementId, cancellationToken);
+        if (readable.IsFailure)
         {
-            return Result.Failure<AgreementDto>(Denied(access, agreement, caller));
+            return Result.Failure<PagedResult<AgreementHistoryEntryDto>>(readable.Error);
         }
 
-        return Result.Success(ToDto(agreement, loaded.Value));
+        var entries = await readStore.ListAgreementHistoryAsync(vehicleId, agreementId, paging.Value, cancellationToken);
+        return Result.Success(entries.Map(AgreementHistoryEntryDto.From));
     }
 
     /// <summary>All agreements of the vehicle for the managing party; an operator sees only the agreements it is party to.</summary>
@@ -214,6 +227,28 @@ public sealed class AgreementHandler(
             paging.Value,
             cancellationToken);
         return Result.Success(result.Map(item => ToDto(item, caller, today)));
+    }
+
+    /// <summary>
+    /// The agreement-read rule shared by <see cref="GetAsync"/> and <see cref="GetHistoryAsync"/>: the managing party with
+    /// VEHICLES.AGREEMENT.READ, or a party of the agreement (owner or operator side) with it there; otherwise <see cref="Denied"/>.
+    /// </summary>
+    private async Task<Result<(VehicleOperatingAgreement Agreement, VehicleContext Context)>> LoadReadableAsync(Guid vehicleId, Guid agreementId, CancellationToken cancellationToken)
+    {
+        var loaded = await loader.LoadAsync(vehicleId, cancellationToken);
+        if (loaded.IsFailure)
+        {
+            return Result.Failure<(VehicleOperatingAgreement, VehicleContext)>(loaded.Error);
+        }
+
+        var (vehicle, caller, access, _) = loaded.Value;
+        var agreement = vehicle.FindAgreementOrNull(agreementId);
+        if (agreement is null || !(access.ManagerCan(VehiclePermissions.AgreementRead) || VehicleAccess.AgreementPartyGrant(agreement, caller, VehiclePermissions.AgreementRead) is not null))
+        {
+            return Result.Failure<(VehicleOperatingAgreement, VehicleContext)>(Denied(access, agreement, caller));
+        }
+
+        return Result.Success((agreement, loaded.Value));
     }
 
     private static Error Denied(VehicleAccess access, VehicleOperatingAgreement? agreement, VehicleCaller caller) =>

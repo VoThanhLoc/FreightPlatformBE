@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Vehicles.Application.Abstractions;
+using Vehicles.Application.Agreements;
 using Vehicles.Application.Common;
 using Vehicles.Domain.Agreements;
+using Vehicles.Domain.Audit;
 using Vehicles.Domain.Common;
 using Vehicles.Domain.Inspections;
 using Vehicles.Domain.Ownerships;
@@ -122,6 +124,18 @@ internal sealed class VehicleReadStore(VehiclesDbContext context) : IVehicleRead
                     orderby i.SubmittedAt, i.Id
                     select new { Item = i, v.VehicleCode, v.LicensePlate };
         return MapAsync(query.ToPagedAsync(page, cancellationToken), x => new PendingItem<VehicleInspection>(x.Item, x.VehicleCode, x.LicensePlate));
+    }
+
+    public Task<PagedResult<VehicleAuditEntry>> ListAgreementHistoryAsync(Guid vehicleId, Guid agreementId, PageRequest page, CancellationToken cancellationToken)
+    {
+        // Seeks IX_VehicleAuditEntries_VehicleId_OccurredAt (ordered by OccurredAt, then the clustered key Id), so only the
+        // entries of this vehicle are read and no sort is needed; the target and action are filtered in the same query.
+        var actions = AgreementHistory.Actions.ToArray();
+        var query = context.VehicleAuditEntries.AsNoTracking()
+            .Where(e => e.VehicleId == vehicleId && e.TargetResourceId == agreementId && actions.Contains(e.Action))
+            .OrderBy(e => e.OccurredAt)
+            .ThenBy(e => e.Id);
+        return query.ToPagedAsync(page, cancellationToken);
     }
 
     private static async Task<PagedResult<TOut>> MapAsync<TIn, TOut>(Task<PagedResult<TIn>> paged, Func<TIn, TOut> map) => (await paged).Map(map);

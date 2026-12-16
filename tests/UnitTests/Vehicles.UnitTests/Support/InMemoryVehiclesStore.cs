@@ -1,4 +1,5 @@
 using Vehicles.Application.Abstractions;
+using Vehicles.Application.Agreements;
 using Vehicles.Application.Common;
 using Vehicles.Domain.Agreements;
 using Vehicles.Domain.Audit;
@@ -98,6 +99,14 @@ internal sealed class InMemoryVehiclesStore :
 
     public Task<PagedResult<PendingItem<VehicleInspection>>> ListPendingInspectionsAsync(PageRequest page, CancellationToken cancellationToken) =>
         Task.FromResult(Vehicles.SelectMany(v => v.Inspections.Where(i => i.VerificationStatus == InspectionVerificationStatus.PendingVerification).Select(i => new PendingItem<VehicleInspection>(i, v.VehicleCode, v.LicensePlate))).ToList().ToPaged(page));
+
+    public Task<PagedResult<VehicleAuditEntry>> ListAgreementHistoryAsync(Guid vehicleId, Guid agreementId, PageRequest page, CancellationToken cancellationToken) =>
+        Task.FromResult(AuditEntries
+            .Where(e => e.VehicleId == vehicleId && e.TargetResourceId == agreementId && AgreementHistory.Actions.Contains(e.Action))
+            .OrderBy(e => e.OccurredAt)
+            .ThenBy(e => e.Id)
+            .ToList()
+            .ToPaged(page));
 
     public Task<SaveOutcome> SaveChangesAsync(CancellationToken cancellationToken)
     {

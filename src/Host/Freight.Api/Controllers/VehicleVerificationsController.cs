@@ -52,6 +52,12 @@ public sealed class VehicleVerificationsController : ControllerBase
     public async Task<IActionResult> GetAgreement(Guid vehicleId, Guid agreementId, [FromServices] VerificationHandler handler, CancellationToken cancellationToken) =>
         (await handler.GetAgreementForReviewAsync(vehicleId, agreementId, cancellationToken)).ToActionResult(this, Ok);
 
+    /// <summary>The recorded history of one agreement, oldest first, in any status (no vehicle or agreement relation needed).</summary>
+    [HttpGet("vehicles/{vehicleId:guid}/operating-agreements/{agreementId:guid}/history")]
+    [ProducesResponseType<PagedResult<AgreementHistoryEntryDto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAgreementHistory(Guid vehicleId, Guid agreementId, [FromQuery] int? page, [FromQuery] int? pageSize, [FromServices] VerificationHandler handler, CancellationToken cancellationToken) =>
+        (await handler.GetAgreementHistoryForReviewAsync(vehicleId, agreementId, page, pageSize, cancellationToken)).ToActionResult(this, Ok);
+
     [HttpPost("vehicles/{vehicleId:guid}/operating-agreements/{agreementId:guid}/verify")]
     [ProducesResponseType<AgreementDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> VerifyAgreement(Guid vehicleId, Guid agreementId, [FromServices] VerificationHandler handler, CancellationToken cancellationToken) =>

@@ -58,6 +58,7 @@ Every response that returns a `VehicleDto` (the four rows above that say so) car
 | POST | `/api/vehicles/{vehicleId}/operating-agreements` | `{ agreementType, operatorType?, operatorUserId?, operatorOrganizationId?, startDate, endDate?, agreementDocumentId? }`; the owner side is always the verified owner |
 | GET | `/api/vehicles/{vehicleId}/operating-agreements` | All agreements for the managing party, own agreements for an operator; filter `status` |
 | GET | `/api/vehicles/{vehicleId}/operating-agreements/{agreementId}` | One agreement |
+| GET | `…/{agreementId}/history` | The agreement's recorded history, oldest first; `page`, `pageSize` (see [Agreement history](#agreement-history)) |
 | POST | `…/{agreementId}/submit` | Draft to pending verification (rejects conflicts with active agreements) |
 | POST | `…/{agreementId}/terminate` | `{ reason? }`, either party |
 | GET | `/api/vehicle-operating-agreements` | Across vehicles: agreements the caller granted (`role=OWNER`) or holds (`role=OPERATOR`); filter `status` |
@@ -118,6 +119,44 @@ closed by then gives 400 `Party.NotFound`. See [lookups.md](lookups.md).
   - newest first;
   - `status` is the status as of today, so `ACTIVE` excludes, and `EXPIRED` includes, active agreements past their end date.
 
+### Agreement history
+
+`GET /api/vehicles/{vehicleId}/operating-agreements/{agreementId}/history?page=1&pageSize=20` returns the audit events
+recorded for one agreement. The platform equivalent is `GET /api/platform/vehicle-verifications/vehicles/{vehicleId}/operating-agreements/{agreementId}/history`.
+
+```json
+{
+  "items": [
+    { "id": "…", "action": "AGREEMENT_CREATED", "occurredAt": "2026-12-10T08:00:00+00:00", "actorUserId": "…", "reason": null },
+    { "id": "…", "action": "AGREEMENT_SUBMITTED", "occurredAt": "2026-12-10T08:05:00+00:00", "actorUserId": "…", "reason": null },
+    { "id": "…", "action": "AGREEMENT_VERIFIED", "occurredAt": "2026-12-11T09:00:00+00:00", "actorUserId": "…", "reason": null },
+    { "id": "…", "action": "AGREEMENT_TERMINATED", "occurredAt": "2026-12-15T10:00:00+00:00", "actorUserId": "…", "reason": "Vehicle decommissioned." }
+  ],
+  "page": 1, "pageSize": 20, "totalCount": 4, "totalPages": 1
+}
+```
+
+- **Events:** only `AGREEMENT_CREATED`, `AGREEMENT_SUBMITTED`, `AGREEMENT_VERIFIED`, `AGREEMENT_REJECTED` and
+  `AGREEMENT_TERMINATED` entries of that agreement. Other entries of the vehicle (status changes, ownership, inspections,
+  documents) and other agreements' entries are never included. Clients should show unknown action codes generically.
+- **Fields:** `actorUserId` is the user who acted (no name). `reason` is set only on `AGREEMENT_TERMINATED`, as recorded
+  (null when none was given, `Vehicle decommissioned.` for terminations by decommissioning). Raw audit details are not
+  exposed.
+- **Not events:** the rejection reason and expiry are agreement facts; read them from the agreement (`rejectionReason`,
+  `status`, `endDate`). Expiry is never recorded as an event.
+- **Older history:** entries are not backfilled. Before termination auditing was completed, a manual termination was
+  recorded without its reason, and a termination by decommissioning was not recorded at all; the agreement's
+  `terminatedAt` and `terminationReason` remain the reference for those.
+- **Order and paging:** oldest first (`occurredAt`, then `id`); page ≥ 1, page size 1–100, default 20. An agreement has
+  at most four lifecycle events.
+- **Access (party route):** exactly as `GET …/{agreementId}`: the managing party, or the agreement's owner or operator
+  party (including a previous owner after a transfer), with `VEHICLES.AGREEMENT.READ`. Errors, in order: 400
+  `Paging.Invalid`; 404 `Vehicle.NotFound` (unknown vehicle or no relation) or `Agreement.NotFound` (caller related to the
+  vehicle; also when the agreement belongs to another vehicle); 403 `Vehicle.Forbidden` (related or a party, without the
+  permission). `PLATFORM_ADMIN` grants nothing on this route.
+- **Access (platform route):** `PLATFORM_ADMIN` only, no relation needed, any status; 400 `Paging.Invalid`, then
+  404 `Vehicle.NotFound` / `Agreement.NotFound` as for the agreement review detail.
+
 ## Documents (metadata only): `api/vehicles/{vehicleId}/documents`
 
 | Method | Route | Purpose |
@@ -157,6 +196,7 @@ severity: BLOCKING|REVIEW, message }], evaluatedAt }`.
 | GET | `…/ownerships` · `…/operating-agreements` · `…/inspections` | Queues of pending records, oldest first, with vehicle code and plate |
 | POST | `…/vehicles/{vehicleId}/ownerships/{ownershipId}/verify` · `…/reject` | Verify (ends the previous ownership on a transfer) or reject `{ reason }` |
 | GET | `…/vehicles/{vehicleId}/operating-agreements/{agreementId}` | One agreement for review, in the queue entry's shape `{ vehicleId, vehicleCode, licensePlate, item, canReview }`, in any status (also to confirm a verify or reject outcome). No relation to the vehicle or agreement needed. `404 Vehicle.NotFound` / `404 Agreement.NotFound` (also when the agreement belongs to another vehicle) |
+| GET | `…/vehicles/{vehicleId}/operating-agreements/{agreementId}/history` | The agreement's recorded history, as [Agreement history](#agreement-history). No relation needed. `404 Vehicle.NotFound` / `404 Agreement.NotFound` as for the detail |
 | POST | `…/vehicles/{vehicleId}/operating-agreements/{agreementId}/verify` · `…/reject` | Activate or reject |
 | POST | `…/vehicles/{vehicleId}/inspections/{inspectionId}/approve` · `…/reject` | Approve (schedules the expiry reminder) or reject |
 
