@@ -27,6 +27,14 @@ public sealed class Vehicle : AggregateRoot<Guid>
 {
     public const string CodePrefix = "VEH-";
 
+    // The refusals operating agreement verification can fail with (codes and messages are part of the API); also used by
+    // the other changes that share these checks.
+    private static readonly AgreementVerificationBlocker DecommissionedBlocker = new("Vehicle.Decommissioned", "The vehicle is decommissioned and cannot be changed.");
+    private static readonly AgreementVerificationBlocker NotPendingBlocker = new("Agreement.NotPending", "Only an agreement pending verification can be verified or rejected.");
+    private static readonly AgreementVerificationBlocker OwnerChangedBlocker = new("Agreement.OwnerChanged", "The vehicle's verified owner is no longer the party that granted this agreement.");
+    private static readonly AgreementVerificationBlocker AlreadyEndedBlocker = new("Agreement.AlreadyEnded", "The agreement's end date has passed.");
+    private static readonly AgreementVerificationBlocker ConflictBlocker = new("Agreement.Conflict", "An active agreement already grants incompatible operating rights for an overlapping period.");
+
     private readonly List<VehicleOwnership> _ownerships = [];
     private readonly List<VehicleOperatingAgreement> _operatingAgreements = [];
     private readonly List<VehicleInspection> _inspections = [];
@@ -336,9 +344,9 @@ public sealed class Vehicle : AggregateRoot<Guid>
     {
         BeginChange(now);
         var agreement = FindAgreement(agreementId);
-        if (agreement.Status != AgreementStatus.PendingVerification)
+        if (!IsPendingVerification(agreement))
         {
-            throw new DomainException("Agreement.NotPending", "Only an agreement pending verification can be verified or rejected.");
+            throw Refusal(NotPendingBlocker);
         }
 
         EnsureOwnerUnchanged(agreement);
@@ -347,6 +355,47 @@ public sealed class Vehicle : AggregateRoot<Guid>
         agreement.Activate(verifiedByUserId, now);
         UpdatedAt = now;
         return agreement;
+    }
+
+    /// <summary>
+    /// What would make <see cref="VerifyOperatingAgreement"/> refuse the agreement at <paramref name="now"/>, without changing
+    /// anything: the same predicates in the same order, so the first blocker is the error verification would fail with and
+    /// an empty list means its checks pass. A decommissioned vehicle or an agreement not pending verification is the only
+    /// blocker reported (verification stops there and the later checks do not apply); the remaining checks (owner changed,
+    /// ended, conflicting rights) are all reported. Lapsed agreements are read as expired (<see cref="VehicleOperatingAgreement.StatusOn"/>),
+    /// exactly as verification sees them after storing their expiry. An unknown agreement fails with <c>Agreement.NotFound</c>,
+    /// as verification does. A hint only: the state can change before verification runs.
+    /// </summary>
+    public IReadOnlyList<AgreementVerificationBlocker> VerificationBlockers(Guid agreementId, DateTimeOffset now)
+    {
+        if (IsDecommissioned)
+        {
+            return [DecommissionedBlocker];
+        }
+
+        var agreement = FindAgreement(agreementId);
+        if (!IsPendingVerification(agreement))
+        {
+            return [NotPendingBlocker];
+        }
+
+        var blockers = new List<AgreementVerificationBlocker>();
+        if (HasOwnerChanged(agreement))
+        {
+            blockers.Add(OwnerChangedBlocker);
+        }
+
+        if (HasEnded(agreement, now))
+        {
+            blockers.Add(AlreadyEndedBlocker);
+        }
+
+        if (HasConflict(agreement, now))
+        {
+            blockers.Add(ConflictBlocker);
+        }
+
+        return blockers;
     }
 
     public VehicleOperatingAgreement RejectOperatingAgreement(Guid agreementId, Guid verifiedByUserId, string reason, DateTimeOffset now)
@@ -457,19 +506,41 @@ public sealed class Vehicle : AggregateRoot<Guid>
     /// <summary>The agreement's owner (copied from the verified ownership at creation) must still be the verified owner.</summary>
     private void EnsureOwnerUnchanged(VehicleOperatingAgreement agreement)
     {
-        if (VerifiedOwnership?.Owner != agreement.Owner)
+        if (HasOwnerChanged(agreement))
         {
-            throw new DomainException("Agreement.OwnerChanged", "The vehicle's verified owner is no longer the party that granted this agreement.");
+            throw Refusal(OwnerChangedBlocker);
         }
     }
 
     private static void EnsureNotEnded(VehicleOperatingAgreement agreement, DateTimeOffset now)
     {
-        if (agreement.EndDate is { } end && end < Text.UtcDate(now))
+        if (HasEnded(agreement, now))
         {
-            throw new DomainException("Agreement.AlreadyEnded", "The agreement's end date has passed.");
+            throw Refusal(AlreadyEndedBlocker);
         }
     }
+
+    /// <summary>The stored status, not the status as of today: only a stored pending agreement can be verified.</summary>
+    private static bool IsPendingVerification(VehicleOperatingAgreement agreement) => agreement.Status == AgreementStatus.PendingVerification;
+
+    private bool HasOwnerChanged(VehicleOperatingAgreement agreement) => VerifiedOwnership?.Owner != agreement.Owner;
+
+    /// <summary>End date inclusive, compared with the UTC date of <paramref name="now"/>.</summary>
+    private static bool HasEnded(VehicleOperatingAgreement agreement, DateTimeOffset now) =>
+        agreement.EndDate is { } end && end < Text.UtcDate(now);
+
+    /// <summary>Another agreement active on the UTC date of <paramref name="now"/> (lapsed ones read as expired) grants overlapping, incompatible rights.</summary>
+    private bool HasConflict(VehicleOperatingAgreement agreement, DateTimeOffset now)
+    {
+        var today = Text.UtcDate(now);
+        return _operatingAgreements.Any(other =>
+            other.Id != agreement.Id
+            && other.StatusOn(today) == AgreementStatus.Active
+            && other.Overlaps(agreement)
+            && !AgreementRights.AreCompatible(other.AgreementType, agreement.AgreementType));
+    }
+
+    private static DomainException Refusal(AgreementVerificationBlocker blocker) => new(blocker.Code, blocker.Message);
 
     private VehicleOwnership AddClaim(PartyReference owner, OwnershipClaimType type, DateOnly startDate, Guid? supportingDocumentId, Guid requestedByUserId, DateTimeOffset now)
     {
@@ -489,15 +560,9 @@ public sealed class Vehicle : AggregateRoot<Guid>
 
     private void EnsureNoConflict(VehicleOperatingAgreement agreement, DateTimeOffset now)
     {
-        var today = Text.UtcDate(now);
-        var conflict = _operatingAgreements.Any(other =>
-            other.Id != agreement.Id
-            && other.StatusOn(today) == AgreementStatus.Active
-            && other.Overlaps(agreement)
-            && !AgreementRights.AreCompatible(other.AgreementType, agreement.AgreementType));
-        if (conflict)
+        if (HasConflict(agreement, now))
         {
-            throw new DomainException("Agreement.Conflict", "An active agreement already grants incompatible operating rights for an overlapping period.");
+            throw Refusal(ConflictBlocker);
         }
     }
 
@@ -538,7 +603,7 @@ public sealed class Vehicle : AggregateRoot<Guid>
     {
         if (IsDecommissioned)
         {
-            throw new DomainException("Vehicle.Decommissioned", "The vehicle is decommissioned and cannot be changed.");
+            throw Refusal(DecommissionedBlocker);
         }
     }
 

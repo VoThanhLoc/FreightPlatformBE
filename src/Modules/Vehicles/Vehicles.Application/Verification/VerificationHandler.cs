@@ -130,6 +130,26 @@ public sealed partial class VerificationHandler(
         return Result.Success(entries.Map(AgreementHistoryEntryDto.From));
     }
 
+    /// <summary>
+    /// Whether verify would currently accept the agreement, and if not why (<see cref="Vehicle.VerificationBlockers"/>), as of
+    /// one read of the clock. Judged on the agreement and its vehicle only, never on the caller: whether the caller may review
+    /// it is <see cref="AgreementReviewDto.CanReview"/>. Like <see cref="GetAgreementForReviewAsync"/>: no relation to the
+    /// vehicle or the agreement needed (the host restricts it to <c>PLATFORM_ADMIN</c>), 404 <c>Vehicle.NotFound</c> for an
+    /// unknown vehicle and 404 <c>Agreement.NotFound</c> for an agreement that does not belong to that vehicle, checked
+    /// before the evaluation as verify does. Read only: nothing changes, is audited or saved. A hint, not a guarantee.
+    /// </summary>
+    public async Task<Result<AgreementVerificationEligibilityDto>> GetAgreementVerificationEligibilityAsync(Guid vehicleId, Guid agreementId, CancellationToken cancellationToken)
+    {
+        var vehicle = await vehicles.GetAggregateAsync(vehicleId, cancellationToken);
+        if (vehicle?.FindAgreementOrNull(agreementId) is not { })
+        {
+            return Result.Failure<AgreementVerificationEligibilityDto>(vehicle is null ? VehicleErrors.NotFound : VehicleErrors.AgreementNotFound);
+        }
+
+        var now = clock.UtcNow;
+        return Result.Success(AgreementVerificationEligibilityDto.From(vehicle.VerificationBlockers(agreementId, now), now));
+    }
+
     public async Task<Result<PagedResult<PendingVerificationDto<InspectionDto>>>> ListPendingInspectionsAsync(int? page, int? pageSize, CancellationToken cancellationToken)
     {
         var paging = PageRequest.Create(page, pageSize);

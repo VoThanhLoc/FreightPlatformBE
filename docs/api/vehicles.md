@@ -197,6 +197,7 @@ severity: BLOCKING|REVIEW, message }], evaluatedAt }`.
 | POST | `…/vehicles/{vehicleId}/ownerships/{ownershipId}/verify` · `…/reject` | Verify (ends the previous ownership on a transfer) or reject `{ reason }` |
 | GET | `…/vehicles/{vehicleId}/operating-agreements/{agreementId}` | One agreement for review, in the queue entry's shape `{ vehicleId, vehicleCode, licensePlate, item, canReview }`, in any status (also to confirm a verify or reject outcome). No relation to the vehicle or agreement needed. `404 Vehicle.NotFound` / `404 Agreement.NotFound` (also when the agreement belongs to another vehicle) |
 | GET | `…/vehicles/{vehicleId}/operating-agreements/{agreementId}/history` | The agreement's recorded history, as [Agreement history](#agreement-history). No relation needed. `404 Vehicle.NotFound` / `404 Agreement.NotFound` as for the detail |
+| GET | `…/vehicles/{vehicleId}/operating-agreements/{agreementId}/verification-eligibility` | Whether verify would currently accept the agreement, and the blockers if not, as [Agreement verification eligibility](#agreement-verification-eligibility). No relation needed. `404 Vehicle.NotFound` / `404 Agreement.NotFound` as for the detail |
 | POST | `…/vehicles/{vehicleId}/operating-agreements/{agreementId}/verify` · `…/reject` | Activate or reject |
 | POST | `…/vehicles/{vehicleId}/inspections/{inspectionId}/approve` · `…/reject` | Approve (schedules the expiry reminder) or reject |
 
@@ -208,6 +209,56 @@ same rule verify and reject enforce: false when the reviewer created the agreeme
 organization that is) its owner or operator party. It does not look at the status: offer verify and reject only when
 `item.status` is `PENDING_VERIFICATION` and `canReview` is true. It is informational; verify and reject still check
 everything and answer `403 Verification.SelfVerification` or `422` domain errors as before.
+
+### Agreement verification eligibility
+
+`GET /api/platform/vehicle-verifications/vehicles/{vehicleId}/operating-agreements/{agreementId}/verification-eligibility`
+tells a reviewer whether verify would accept the agreement right now and, if not, why.
+
+- **Authorization:** global `PLATFORM_ADMIN`, like the rest of this controller: 401 without a valid token, 403 for any
+  other user. No relation to the vehicle or the agreement is needed.
+- **Parameters:** path only, `vehicleId` and `agreementId` (GUIDs; anything else does not match the route and is a 404).
+  No query parameters and no body.
+- **Errors:** `404 Vehicle.NotFound` for an unknown vehicle; `404 Agreement.NotFound` when the agreement does not exist
+  or belongs to another vehicle. These are the review detail's and verify's 404s, checked before anything is evaluated.
+  A blocked agreement is still a `200`.
+
+```json
+{
+  "canVerify": false,
+  "blockers": [
+    { "code": "Agreement.OwnerChanged", "message": "The vehicle's verified owner is no longer the party that granted this agreement." },
+    { "code": "Agreement.AlreadyEnded", "message": "The agreement's end date has passed." }
+  ],
+  "evaluatedAt": "2026-12-16T09:30:00+00:00"
+}
+```
+
+- **`canVerify`:** true exactly when `blockers` is empty.
+- **`blockers`:** the domain errors verify would refuse the agreement with, in the order verify checks them. The first
+  one is the `errorCode` verify would return. Codes and messages are the ones verify returns. Clients should show an
+  unknown code with its message.
+
+  | Code | Meaning |
+  |---|---|
+  | `Vehicle.Decommissioned` | The vehicle is decommissioned. Reported alone: verify refuses before any other check. |
+  | `Agreement.NotPending` | The agreement is not pending verification (draft, active, expired, rejected or terminated). Reported alone. |
+  | `Agreement.OwnerChanged` | The party that granted the agreement is no longer the vehicle's verified owner (for example after a transfer). |
+  | `Agreement.AlreadyEnded` | The end date is before today (UTC); the end date itself is still valid. |
+  | `Agreement.Conflict` | Another agreement of the vehicle, active today, overlaps it and one of the two grants exclusive rights (only `SERVICE_CONTRACT` is non-exclusive). The other agreement is not identified. |
+
+  Apart from the two reported alone, every applicable blocker is listed. Agreements past their end date are treated as
+  expired, as verify treats them.
+- **`evaluatedAt`:** the UTC instant the agreement was evaluated at, read once. "Today" in the rules above is its UTC
+  date.
+- **Not included:** whether the signed-in reviewer may review the agreement. That is `canReview` on the queue and the
+  detail, independent of this endpoint. Offer verify only when both are true. Vehicle eligibility for jobs (inspection,
+  status) plays no part in verification and is not reported here.
+- **Read only:** asking changes nothing, writes no audit entry and does not store the expiry of lapsed agreements.
+- **A snapshot, not a guarantee.** The vehicle can change between this answer and verify: another agreement verified, an
+  ownership transfer verified, the UTC date passing an end date. Verify stays authoritative: it checks everything again
+  and can still answer `422` with one of the codes above or `409 Vehicle.ConcurrentModification`, and the client must
+  handle both whatever this endpoint said.
 
 ## Typical errors
 

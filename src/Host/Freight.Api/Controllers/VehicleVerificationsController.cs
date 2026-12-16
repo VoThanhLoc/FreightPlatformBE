@@ -58,6 +58,15 @@ public sealed class VehicleVerificationsController : ControllerBase
     public async Task<IActionResult> GetAgreementHistory(Guid vehicleId, Guid agreementId, [FromQuery] int? page, [FromQuery] int? pageSize, [FromServices] VerificationHandler handler, CancellationToken cancellationToken) =>
         (await handler.GetAgreementHistoryForReviewAsync(vehicleId, agreementId, page, pageSize, cancellationToken)).ToActionResult(this, Ok);
 
+    /// <summary>
+    /// Whether verify would currently accept the agreement and, if not, why: a snapshot judged on the agreement and its vehicle
+    /// only (not on the reviewer; see <c>canReview</c>). Read only. Verify stays the authority and can still refuse.
+    /// </summary>
+    [HttpGet("vehicles/{vehicleId:guid}/operating-agreements/{agreementId:guid}/verification-eligibility")]
+    [ProducesResponseType<AgreementVerificationEligibilityDto>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAgreementVerificationEligibility(Guid vehicleId, Guid agreementId, [FromServices] VerificationHandler handler, CancellationToken cancellationToken) =>
+        (await handler.GetAgreementVerificationEligibilityAsync(vehicleId, agreementId, cancellationToken)).ToActionResult(this, Ok);
+
     [HttpPost("vehicles/{vehicleId:guid}/operating-agreements/{agreementId:guid}/verify")]
     [ProducesResponseType<AgreementDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> VerifyAgreement(Guid vehicleId, Guid agreementId, [FromServices] VerificationHandler handler, CancellationToken cancellationToken) =>
